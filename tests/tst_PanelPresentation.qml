@@ -406,6 +406,29 @@ TestCase {
         compare(controller.phase, "open")
     }
 
+    // A panel that rests closed and was about to close when Plasma took it
+    // off screen comes back closed; one still in use comes back open.
+    function test_aPanelAboutToCloseComesBackClosed() {
+        const controller = createController({
+            restingState: "collapsed", transitionDuration: 0, closeDelay: 400
+        })
+        controller.requestOpen()
+        compare(controller.phase, "open")
+        controller.applyHostVisibility(false)
+        controller.applyHostVisibility(true)
+        compare(controller.phase, "open")
+
+        controller.requestCollapse()
+        verify(controller.pendingRequestActive)
+        compare(controller.phase, "open")
+        controller.applyHostVisibility(false)
+        verify(!controller.pendingRequestActive)
+        compare(controller.deferredRequest, "")
+        compare(controller.phase, "concealed")
+        controller.applyHostVisibility(true)
+        compare(controller.phase, "collapsed")
+    }
+
     function test_resetReturnsToTheRestingStateWithNothingInFlight() {
         const controller = createController({
             restingState: "collapsed", transitionDuration: 400, closeDelay: 300

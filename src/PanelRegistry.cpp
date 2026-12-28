@@ -2871,9 +2871,15 @@ QString PanelRegistry::addPanel(const QString &edge, const QString &type, const 
         panel.insert(QStringLiteral("dynamic"), false);
     }
     (void)normalizeFreeHostRecord(&panel);
+    const QString previousActivePanelId = m_activePanelId;
     m_panels.append(panel);
     m_activePanelId = id;
-    save();
+    if (!saveChecked())
+    {
+        m_panels.removeLast();
+        m_activePanelId = previousActivePanelId;
+        return {};
+    }
     emit activePanelIdChanged();
     changed(true);
     return id;
@@ -2922,7 +2928,7 @@ QString PanelRegistry::addFreePanel()
     return id;
 }
 
-void PanelRegistry::removePanel(const QString &panelId)
+bool PanelRegistry::removePanel(const QString &panelId)
 {
     for (int index = 0; index < m_panels.size(); ++index)
     {
@@ -2932,6 +2938,8 @@ void PanelRegistry::removePanel(const QString &panelId)
             continue;
         }
 
+        const auto previousPanels = m_panels;
+        const QString previousActivePanelId = m_activePanelId;
         const bool nativePanel = panel.value(QStringLiteral("edge")).toString() !=
             QStringLiteral("free");
         if (panel.value(QStringLiteral("builtIn")).toBool())
@@ -2946,12 +2954,22 @@ void PanelRegistry::removePanel(const QString &panelId)
         if (m_activePanelId == panelId)
         {
             m_activePanelId = fallbackActivePanelId();
+        }
+        // Not saved, it would be back at the next start.
+        if (!saveChecked())
+        {
+            m_panels = previousPanels;
+            m_activePanelId = previousActivePanelId;
+            return false;
+        }
+        if (m_activePanelId != previousActivePanelId)
+        {
             emit activePanelIdChanged();
         }
-        save();
         changed(nativePanel);
-        return;
+        return true;
     }
+    return true;
 }
 
 QVariantMap PanelRegistry::importPicture(const QUrl &sourceUrl) const
@@ -3812,6 +3830,67 @@ void PanelRegistry::pruneGeneratedRenders(const QString &currentPath)
     }
 }
 
+void PanelRegistry::addBuiltInPanels(const QSettings &settings, bool firstStart)
+{
+    const int legacyScreen = qMax(0, settings.value(QStringLiteral("dock/monitorIndex"), 0).toInt());
+    const bool legacyAutoHide = settings.value(QStringLiteral("dock/autoHide"), false).toBool();
+    const bool suiteVisible = firstStart
+        && settings.value(QStringLiteral("dock/desktopSuite"), false).toBool();
+    QVariantMap bottom = makePanel(QStringLiteral("bottom"), tr("Bottom panel"), QStringLiteral("bottom"), true);
+    bottom.insert(QStringLiteral("visible"), firstStart
+        && settings.value(QStringLiteral("dock/bottomPanelVisible"), true).toBool());
+    // An old setting that put the panel on a side edge keeps a panel's
+    // thickness there (PanelEdgeSize.h).
+    QVariantMap legacyEdge{{QStringLiteral("edge"), normalizeValue(
+        QStringLiteral("edge"), settings.value(QStringLiteral("dock/position"), QStringLiteral("bottom")))}};
+    ArchDock::keepThicknessAcrossEdges(bottom, &legacyEdge);
+    bottom.insert(legacyEdge);
+    bottom.insert(QStringLiteral("alignment"), normalizeValue(
+        QStringLiteral("alignment"), settings.value(QStringLiteral("dock/alignment"), QStringLiteral("center"))));
+    bottom.insert(QStringLiteral("screen"), legacyScreen);
+    bottom.insert(
+        QStringLiteral("visibilityMode"),
+        legacyAutoHide ? QStringLiteral("auto-hide") : QStringLiteral("always"));
+    bottom.insert(QStringLiteral("type"), normalizeValue(
+        QStringLiteral("type"), settings.value(QStringLiteral("dock/bottomPanelType"), QStringLiteral("hybrid"))));
+    bottom.insert(QStringLiteral("iconSize"), normalizeValue(
+        QStringLiteral("iconSize"), settings.value(QStringLiteral("dock/iconSize"), 52)));
+    bottom.insert(QStringLiteral("spacing"), normalizeValue(
+        QStringLiteral("spacing"), settings.value(QStringLiteral("dock/spacing"), 8.0)));
+    bottom.insert(QStringLiteral("appearance"), normalizeValue(
+        QStringLiteral("appearance"), settings.value(QStringLiteral("dock/appearancePreset"), QStringLiteral("glass"))));
+    bottom.insert(QStringLiteral("opacity"), normalizeValue(
+        QStringLiteral("opacity"), settings.value(QStringLiteral("dock/panelOpacity"), 0.9)));
+    m_panels.append(bottom);
+
+    QVariantMap top = makePanel(QStringLiteral("top"), tr("Top panel"), QStringLiteral("top"), true);
+    top.insert(QStringLiteral("visible"), suiteVisible && settings.value(QStringLiteral("dock/topLauncherVisible"), true).toBool());
+    top.insert(QStringLiteral("type"), settings.value(QStringLiteral("dock/topPanelType"), QStringLiteral("hybrid")).toString());
+    top.insert(QStringLiteral("screen"), legacyScreen);
+    m_panels.append(top);
+
+    QVariantMap side = makePanel(QStringLiteral("side"), tr("Side panel"), QStringLiteral("right"), true);
+    side.insert(QStringLiteral("visible"), suiteVisible && settings.value(QStringLiteral("dock/sideRailVisible"), true).toBool());
+    side.insert(QStringLiteral("type"), settings.value(QStringLiteral("dock/sidePanelType"), QStringLiteral("hybrid")).toString());
+    side.insert(QStringLiteral("screen"), legacyScreen);
+    m_panels.append(side);
+}
+
+void PanelRegistry::refillEmptyList()
+{
+    if (m_persistenceBlocked || !m_panels.isEmpty()) return;
+    addBuiltInPanels(QSettings(), false);
+    m_activePanelId = fallbackActivePanelId();
+    if (!saveChecked())
+    {
+        m_panels.clear();
+        m_activePanelId = fallbackActivePanelId();
+        return;
+    }
+    emit activePanelIdChanged();
+    changed(false);
+}
+
 void PanelRegistry::load()
 {
     QSettings settings;
@@ -3842,8 +3921,10 @@ void PanelRegistry::load()
     const bool lightDefaultsDecided = lightDefaultsDue;
     bool lightRewrite = false;
     // Names an older version gave are put right once: one of them typed by the
-    // panel's owner later stays.
-    const bool oldNamesDue = !settings.value(QStringLiteral("migrations/panelNames"), false).toBool();
+    // panel's owner later stays. No more a reason to keep the panels from
+    // loading, nor to change what an interrupted profile apply needs.
+    bool oldNamesDue = !settings.value(QStringLiteral("migrations/panelNames"), false).toBool()
+        && !QFileInfo::exists(ArchDock::ProfileApplyTransaction::defaultJournalPath());
 
     if (hasStoredPanels && storedPanels.isEmpty())
     {
@@ -3876,6 +3957,7 @@ void PanelRegistry::load()
         // remembers was taken with every setting filled in, so it goes back
         // too, or turning the panel flat again would bring both back.
         bool lightNeedsBackup = false;
+        bool namesNeedBackup = false;
         for (qsizetype index = 0; index < migration.definitions.size(); ++index)
         {
             auto probe = migration.definitions.at(index).toLegacyMap();
@@ -3884,15 +3966,15 @@ void PanelRegistry::load()
             const auto source = sourceRecords.at(index).toObject();
             needsBackup = normalizeFreeHostRecord(&probe) || needsBackup;
             needsBackup = migrateLegacyThemePackage(&probe) || needsBackup;
-            needsBackup = (oldNamesDue && !probe.value(QStringLiteral("builtIn")).toBool() &&
-                ArchDock::panelNameIsOldDefault(probe.value(QStringLiteral("name")).toString())) || needsBackup;
+            namesNeedBackup = (oldNamesDue && !probe.value(QStringLiteral("builtIn")).toBool() &&
+                ArchDock::panelNameIsOldDefault(probe.value(QStringLiteral("name")).toString())) || namesNeedBackup;
             needsBackup = !source.contains(QStringLiteral("screen")) ||
                 !source.contains(QStringLiteral("visibilityMode")) ||
                 !source.contains(QStringLiteral("panelMotionTarget")) ||
                 ArchDock::namedPolygonCorners(source.value(QStringLiteral("layout")).toString()) > 0 ||
                 needsBackup;
         }
-        if (needsBackup || lightNeedsBackup)
+        if (needsBackup || lightNeedsBackup || namesNeedBackup)
         {
             ArchDock::ConfigurationBackup backup;
             QString error;
@@ -3908,11 +3990,12 @@ void PanelRegistry::load()
             }
             if (!captured)
             {
-                // Only the light 3D defaults asked for it: the panels load as
-                // they were saved, with their old 3D settings.
-                qWarning().noquote() << "Saved panels keep their old 3D settings (Modelled icons, high quality):"
+                // Only the light 3D defaults and the names asked for it: the
+                // panels load as they were saved.
+                qWarning().noquote() << "Saved panels keep their old names and 3D settings (Modelled icons, high quality):"
                                      << "no backup could be taken:" << error;
                 lightDefaultsDue = false;
+                oldNamesDue = false;
             }
         }
         for (qsizetype index = 0; index < migration.definitions.size(); ++index)
@@ -3990,56 +4073,19 @@ void PanelRegistry::load()
             const auto definition = ArchDock::PanelDefinition::fromLegacyMap(panel);
             if (!definition) continue;
             panel.insert(QStringLiteral("name"), automaticPanelName(*definition));
-            compatibilityRewriteRequired = true;
+            lightRewrite = true;
         }
 
         if (m_panels.isEmpty())
         {
             initializeBuiltIns = true;
-            m_legacyRewritePending = true;
         }
     }
 
     if (initializeBuiltIns)
     {
-        const bool suiteVisible = settings.value(QStringLiteral("dock/desktopSuite"), false).toBool();
-        QVariantMap bottom = makePanel(QStringLiteral("bottom"), tr("Bottom panel"), QStringLiteral("bottom"), true);
-        bottom.insert(QStringLiteral("visible"), settings.value(QStringLiteral("dock/bottomPanelVisible"), true).toBool());
-        // An old setting that put the panel on a side edge keeps a panel's
-        // thickness there (PanelEdgeSize.h).
-        QVariantMap legacyEdge{{QStringLiteral("edge"), normalizeValue(
-            QStringLiteral("edge"), settings.value(QStringLiteral("dock/position"), QStringLiteral("bottom")))}};
-        ArchDock::keepThicknessAcrossEdges(bottom, &legacyEdge);
-        bottom.insert(legacyEdge);
-        bottom.insert(QStringLiteral("alignment"), normalizeValue(
-            QStringLiteral("alignment"), settings.value(QStringLiteral("dock/alignment"), QStringLiteral("center"))));
-        bottom.insert(QStringLiteral("screen"), legacyScreen);
-        bottom.insert(
-            QStringLiteral("visibilityMode"),
-            legacyAutoHide ? QStringLiteral("auto-hide") : QStringLiteral("always"));
-        bottom.insert(QStringLiteral("type"), normalizeValue(
-            QStringLiteral("type"), settings.value(QStringLiteral("dock/bottomPanelType"), QStringLiteral("hybrid"))));
-        bottom.insert(QStringLiteral("iconSize"), normalizeValue(
-            QStringLiteral("iconSize"), settings.value(QStringLiteral("dock/iconSize"), 52)));
-        bottom.insert(QStringLiteral("spacing"), normalizeValue(
-            QStringLiteral("spacing"), settings.value(QStringLiteral("dock/spacing"), 8.0)));
-        bottom.insert(QStringLiteral("appearance"), normalizeValue(
-            QStringLiteral("appearance"), settings.value(QStringLiteral("dock/appearancePreset"), QStringLiteral("glass"))));
-        bottom.insert(QStringLiteral("opacity"), normalizeValue(
-            QStringLiteral("opacity"), settings.value(QStringLiteral("dock/panelOpacity"), 0.9)));
-        m_panels.append(bottom);
-
-        QVariantMap top = makePanel(QStringLiteral("top"), tr("Top panel"), QStringLiteral("top"), true);
-        top.insert(QStringLiteral("visible"), suiteVisible && settings.value(QStringLiteral("dock/topLauncherVisible"), true).toBool());
-        top.insert(QStringLiteral("type"), settings.value(QStringLiteral("dock/topPanelType"), QStringLiteral("hybrid")).toString());
-        top.insert(QStringLiteral("screen"), legacyScreen);
-        m_panels.append(top);
-
-        QVariantMap side = makePanel(QStringLiteral("side"), tr("Side panel"), QStringLiteral("right"), true);
-        side.insert(QStringLiteral("visible"), suiteVisible && settings.value(QStringLiteral("dock/sideRailVisible"), true).toBool());
-        side.insert(QStringLiteral("type"), settings.value(QStringLiteral("dock/sidePanelType"), QStringLiteral("hybrid")).toString());
-        side.insert(QStringLiteral("screen"), legacyScreen);
-        m_panels.append(side);
+        // Whoever removed every panel gets the built-in ones switched off.
+        addBuiltInPanels(settings, !hasStoredPanels);
         compatibilityRewriteRequired = true;
     }
 
@@ -4058,11 +4104,11 @@ void PanelRegistry::load()
     }
     else if (lightRewrite)
     {
-        // The light 3D defaults alone: a failed save keeps the panels as
-        // they are now, to be saved with the next change.
+        // The light 3D defaults and the names alone: a failed save keeps the
+        // panels as they are now, to be saved with the next change.
         migrationCommitted = true;
         if (!saveChecked(true))
-            qWarning() << "The panels' light 3D settings could not be saved yet; they are saved with the next change.";
+            qWarning() << "The panels' light 3D settings and new names could not be saved yet; they are saved with the next change.";
     }
     else migrationCommitted = true;
     // The light defaults are decided once - given, or given up when no

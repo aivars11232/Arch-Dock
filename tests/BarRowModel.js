@@ -831,20 +831,22 @@
                 root.nameNow = new Function("root", "with (root) { return function(token) {" + body("nameNow")[2] + "\n} }")(root)
                 return new Function("root", "with (root) { return " + source.match(/\n    readonly property var arrangement: (.*)\n/)[1] + " }")(root).join(";")
             }
-            const as = function(what, kept, segments, right, own) { const got = now(kept, segments, own); if (got !== right) wrong.push(what + ": " + got + " instead of " + right) }
-            // (Qt's JavaScript does not find this one again as a const.)
-            var row = "group:main;12;group:main~firefox;7"
-            as("a second segment beside one that is not main", row, ["segment-1", "segment-2"], "group:segment-1;12;group:segment-1~firefox;7")
-            as("a look of its own", row, ["segment-1"], "group:segment-1;12;group:segment-1~firefox;7")
-            as("one plain row again", "group:segment-1;12;group:segment-1~firefox;7", ["main"], row)
-            as("a second segment beside main", row, ["main", "segment-1"], row)
-            as("the first of two taken away", "group:main;7;group:segment-1", ["segment-1", "segment-2"], "group:main;7;group:segment-1")
-            as("before the dock is there", row, null, row)
+            // (Never a function called "as": to Qt's JavaScript that is a word of its own,
+            // which takes the line for a part of the one before it.)
+            const arranged = function(what, before, segments, right, own) { const got = now(before, segments, own); if (got !== right) wrong.push(what + ": " + got + " instead of " + right) }
+            const row = "group:main;12;group:main~firefox;7"
+            arranged("a second segment beside one that is not main", row, ["segment-1", "segment-2"], "group:segment-1;12;group:segment-1~firefox;7")
+            arranged("a look of its own", row, ["segment-1"], "group:segment-1;12;group:segment-1~firefox;7")
+            arranged("one plain row again", "group:segment-1;12;group:segment-1~firefox;7", ["main"], row)
+            arranged("a second segment beside main", row, ["main", "segment-1"], row)
+            arranged("the first of two taken away", "group:main;7;group:segment-1", ["segment-1", "segment-2"], "group:main;7;group:segment-1")
+            arranged("before the dock is there", row, null, row)
             // One of two taken away: the row stays at its own place.
-            as("the one called main taken away", "group:main;12;group:segment-1", ["main"], "12;group:main", "segment-1")
-            as("the first taken away", "group:a;12;group:b;group:b~x", ["main"], "group:a;12;group:main;group:main~x", "b")
-            as("the second taken away", "group:a;12;group:b", ["main"], "group:main;12;group:b", "a")
-            as("the first taken away, with a look of its own", "group:a;12;group:b", ["b"], "group:a;12;group:b", "b")
+            arranged("the one called main taken away", "group:main;12;group:segment-1", ["main"], "12;group:main", "segment-1")
+            arranged("the first taken away", "group:a;12;group:b;group:b~x", ["main"], "group:a;12;group:main;group:main~x", "b")
+            arranged("the second taken away", "group:a;12;group:b", ["main"], "group:main;12;group:b", "a")
+            arranged("the first taken away, with a look of its own", "group:a;12;group:b", ["b"], "group:a;12;group:b", "b")
+            arranged("a look of its own, a place left behind before it", "group:a;12;group:main", ["b"], "group:a;12;group:b", "b")
             // The icon a part is to start with again, its segment renamed meanwhile.
             const away = function(cuts, kept) {
                 return JSON.stringify(new Function("root", "Plasmoid", "with (root) {" + body("headsAway")[2] + "\n}")({ groupCuts: cuts }, { configuration: { HeadsAway: kept } }))

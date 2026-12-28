@@ -400,6 +400,7 @@ QVariantMap PanelWindow::presetEditorProjection(const ArchDock::PanelDefinition 
         {QStringLiteral("globalValues"), m_settings.transactionSnapshot()},
         {QStringLiteral("capabilityResolution"), resolution.toVariantMap()},
         {QStringLiteral("themes"), m_panelRegistry.themeDefinitions()},
+        {QStringLiteral("themesOnRequest"), true},
         {QStringLiteral("themeCandidates"), themeCandidates},
         {QStringLiteral("iconStyles"), m_panelRegistry.iconStyleDefinitions()},
         {QStringLiteral("animationProfiles"), m_panelRegistry.animationProfileDefinitions()},
@@ -480,6 +481,8 @@ ArchDock::ProfileApplyTransaction::Operations PanelWindow::profileOperations()
         return QString{};
     };
     operations.snapshot = [this](QString *error) { return m_panelRegistry.panelDefinitions(error); };
+    operations.takePlaces = [this] { saveFreePanelPlaces(); };
+    operations.refill = [this] { m_panelRegistry.refillEmptyList(); };
     operations.backupConfiguration = [](QString *error) {
         QSettings settings;
         settings.sync();
@@ -751,6 +754,12 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
 {
     using namespace ArchDock;
     PresetPreviewSession::Operations operations;
+    // A free panel moved while a preset is tried on it stays where it then
+    // stands: that place is saved once the trial is over.
+    const auto placeKept = [this](const PanelDefinition &panel) {
+        if (panel.host.kind == PanelHostKind::FreeDesktop)
+            QTimer::singleShot(500, this, [this, panelId = panel.identity.id] { freePanelMoved(panelId); });
+    };
     operations.prepare = [this](const QVariantMap &request, QString *error) { return preparePresetPreview(request, error); };
     operations.guard = [this](const QString &panelId) {
         if (profileBusy()) return QStringLiteral("profile-recovery-or-apply-active");
@@ -850,19 +859,21 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
     operations.restoreHost = [this](const PresetPreviewRecord &record, const PanelDefinition &, QString *error) {
         return restorePresetPreviewHost(record, error);
     };
-    operations.commitExisting = [this](const PanelSettingsTransactionDraft &draft, QString *error) {
+    operations.commitExisting = [this, placeKept](const PanelSettingsTransactionDraft &draft, QString *error) {
         PanelSettingsTransactionOutcome outcome;
         outcome.panelId = draft.previousPanel.identity.id;
         outcome.expectedRevision = outcome.previousRevision = outcome.revision = draft.previousPanel.settingsRevision;
         const auto result = commitPanelSettingsDraft(draft, outcome);
-        if (!result.value(QStringLiteral("success")).toBool() && error)
+        const bool success = result.value(QStringLiteral("success")).toBool();
+        if (!success && error)
             *error = result.value(QStringLiteral("errorCode")).toString();
-        return result.value(QStringLiteral("success")).toBool();
+        if (success) placeKept(draft.candidatePanel);
+        return success;
     };
     operations.convertHost = [this](const PresetPreviewRecord &record, PanelDefinition &candidate, QString *error) {
         return convertPresetPreviewHost(record, candidate, error);
     };
-    operations.adoptHost = [this](const PanelDefinition &candidate, QString *error) {
+    operations.adoptHost = [this, placeKept](const PanelDefinition &candidate, QString *error) {
         if (isBar(candidate))
             return m_panelRegistry.adoptPreviewPanel(candidate, error);
         const bool owned = candidate.host.kind == PanelHostKind::FreeDesktop
@@ -870,7 +881,9 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
                 candidate.identity.id, candidate.host.freeOwnershipToken) == FreePanelHostVerificationOutcome::Owned
             : nativePanelIsOwned(candidate.identity.id, candidate.host.nativePanelId, candidate.host.nativeOwnershipToken);
         if (!owned) { if (error) *error = QStringLiteral("managed-host-not-verified"); return false; }
-        return m_panelRegistry.adoptPreviewPanel(candidate, error);
+        if (!m_panelRegistry.adoptPreviewPanel(candidate, error)) return false;
+        placeKept(candidate);
+        return true;
     };
     operations.removeHost = [this](const PresetPreviewRecord &record, QString *error) { return removePresetPreviewHost(record, error); };
     operations.recover = [this](const PresetPreviewRecord &record, QString *error) { return recoverPresetPreviewHost(record, error); };
@@ -1119,8 +1132,9 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
 }
 
 std::optional<QVariantMap> PanelWindow::presetFreeHostGeometry(
-    const ArchDock::PanelDefinition &definition, QString *errorCode) const
+    const ArchDock::PanelDefinition &definition, QString *errorCode, bool *answered) const
 {
+    if (answered) *answered = true;
     const auto fail = [errorCode]() -> std::optional<QVariantMap> {
         if (errorCode) *errorCode = QStringLiteral("preview-free-geometry-unverified");
         return std::nullopt;
@@ -1146,6 +1160,7 @@ var value = (function() {
 )JS").arg(host.freeDesktopContainmentId).arg(host.freeDockAppletId)
         .arg(plasmaScriptStringLiteral(definition.identity.id)).arg(plasmaScriptStringLiteral(host.freeOwnershipToken)));
     const QString prefix = QStringLiteral("ARCHDOCK_PREVIEW_GEOMETRY:");
+    if (answered) *answered = reply.isValid();
     if (!reply.isValid() || reply.value().size() > 4096 || !reply.value().trimmed().startsWith(prefix)) return fail();
     const auto document = QJsonDocument::fromJson(reply.value().trimmed().mid(prefix.size()).toUtf8());
     if (!document.isObject()) return fail();

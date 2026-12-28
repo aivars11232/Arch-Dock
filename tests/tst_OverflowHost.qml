@@ -162,6 +162,74 @@ TestCase {
         tryCompare(host, "visible", false)
     }
 
+    // A window along an edge belongs to the screen it was shown on: when
+    // Plasma moves the panel to another screen, it is shown again there.
+    function test_goesWithThePanelToAnotherScreen() {
+        const screens = Qt.application.screens
+        if (screens.length < 2 || screens[0].name === screens[1].name)
+            skip("two screens are needed")
+        const panelWindow = createTemporaryObject(panel, testCase, { screen: screens[0] })
+        tryCompare(panelWindow, "visible", true)
+        const host = makeHost("bottom", 40)
+        host.placeholder = panelWindow.dock
+        host.wanted = true
+        compare(host.screenName, screens[0].name)
+        compare(host.shownOn, screens[0].name)
+        wait(50)
+        const seen = createTemporaryObject(spy, testCase, { target: host, signalName: "visibleChanged" })
+        panelWindow.screen = screens[1]
+        tryCompare(host, "screenName", screens[1].name)
+        verify(host.visible, "not hidden from inside the change")
+        tryCompare(host, "shownOn", screens[1].name)
+        compare(seen.count, 2, "hidden and shown once")
+        verify(host.visible)
+        compare(host.screenRect.x, screens[1].virtualX)
+        // As Plasma moves a panel: hidden, moved and shown again in one go.
+        panelWindow.visible = false
+        panelWindow.screen = screens[0]
+        panelWindow.visible = true
+        tryCompare(host, "shownOn", screens[0].name)
+        compare(seen.count, 4)
+        verify(host.visible)
+        wait(50)
+        compare(seen.count, 4, "and stays")
+    }
+
+    // The compositor closes the window with its screen: it comes back while
+    // the panel is there, and stays away once the panel is gone.
+    function test_comesBackWhenItsScreenTookIt() {
+        const host = makeHost("bottom", 40)
+        host.wanted = true
+        verify(host.visible)
+        host.close()
+        verify(!host.visible)
+        tryCompare(host, "visible", true, 3000)
+        host.close()
+        host.wanted = false
+        wait(1200)
+        verify(!host.visible)
+    }
+
+    Component {
+        id: spy
+        SignalSpy {}
+    }
+    // A panel's window, which can be put on another screen.
+    Component {
+        id: panel
+        Window {
+            readonly property Item dock: dockItem
+            width: 300
+            height: 60
+            visible: true
+            Item {
+                id: dockItem
+                width: 200
+                height: 48
+            }
+        }
+    }
+
     // The window keeps Arch Dock's own kind, so KWin never counts it as a
     // Plasma panel (Arch Dock reads Plasma's panels from KWin's list).
     function test_keepsItsOwnKind() {

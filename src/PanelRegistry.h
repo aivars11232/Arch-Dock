@@ -269,7 +269,11 @@ public:
     // panel or widget. The next new panel of that kind takes a higher one.
     // It only ever rises.
     void notePanelNumbersShown(ArchDock::PanelNumberStore::Kind kind, qint64 highest);
-    Q_INVOKABLE void removePanel(const QString &panelId);
+    // False when the change could not be saved: the panel stays.
+    Q_INVOKABLE bool removePanel(const QString &panelId);
+    // Every panel removed: the built-in ones, switched off, as the next start
+    // would add them. A list with panels in it stays as it is.
+    void refillEmptyList();
     Q_INVOKABLE bool importTheme(const QString &panelId, const QUrl &sourceUrl);
     Q_INVOKABLE bool renderTheme(const QString &panelId,
                                  int width,
@@ -342,6 +346,9 @@ private:
     void finishRender(const RenderRequest &request, bool success, const QString &message);
     void pruneGeneratedRenders(const QString &currentPath);
     void load();
+    // The three built-in panels, on the very first start as the settings of
+    // the first versions want them, otherwise switched off.
+    void addBuiltInPanels(const QSettings &settings, bool firstStart);
     void save();
     [[nodiscard]] bool saveChecked(bool migration = false);
     [[nodiscard]] bool ensureLegacyBackupChecked(QSettings &settings);

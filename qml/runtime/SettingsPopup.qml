@@ -156,6 +156,9 @@ Window {
     readonly property var profilesService: typeof profileManager === "undefined" ? null : profileManager
     readonly property var profiles: {
         const revision = profilesService ? profilesService.revision : 0;
+        // Read again when the page opens: what an apply would make depends on
+        // the panels there are by then.
+        const opened = currentProfilePage;
         return profilesService ? profilesService.listProfiles() : [];
     }
     // Why no panel can be changed while a profile is being applied, or an
@@ -1051,7 +1054,9 @@ Window {
             return false;
         if (auditionBusy) {
             if (!auditionActive || Object.keys(draft.globalChanges || {}).length > 0) {
-                studioError = qsTr("Global settings are unavailable during desktop audition.");
+                studioError = auditionStatus.state === "BLOCKED"
+                    ? qsTr("A preset tried on the desktop could not be taken back yet. Cancel tries again; settings can be changed after that.")
+                    : qsTr("Global settings are unavailable during desktop audition.");
                 return false;
             }
             const changes = EditorModel.copyValue(auditionCustomizations);
@@ -1198,7 +1203,9 @@ Window {
                     item.entryIds = (item.entryIds || []).filter(function(id) { return id !== field.entryId; });
                 if (value) segment.entryIds.push(field.entryId);
             } else {
-                segment[field.segmentKey] = value;
+                // A segment has no theme to take a colour from: cleared, it
+                // has the colour a new one starts with.
+                segment[field.segmentKey] = field.kind === "color" && String(value).length === 0 ? field.fallback : value;
                 if (field.segmentKey === "source") segment.entryIds = [];
                 if (field.segmentKey === "background" && value !== "solid") segment.corners = "inherited";
             }
@@ -1635,12 +1642,15 @@ Window {
     }
 
     function overviewIconRows() {
+        const shared = function(key, fallback) {
+            return desktopDrawnGlobals[key] !== undefined ? desktopDrawnGlobals[key] : globalValue(key, fallback);
+        };
         return [section(qsTr("Icons"), qsTr("Settings currently applied to icons in the selected panel."), true),
             readOnlyRow(qsTr("Style"), optionLabel("iconStyle", panelValue("iconStyle", "plain-original"))),
             readOnlyRow(qsTr("Size"), panelValue("iconSize", 52) + qsTr(" px")),
             readOnlyRow(qsTr("Spacing"), Math.round(Number(panelValue("spacing", 8))) + qsTr(" px")),
             readOnlyRow(qsTr("Animation"), optionLabel("iconAnimation", panelValue("iconAnimation", "scale"))),
-            readOnlyRow(qsTr("Magnification"), globalValue("magnificationEnabled", true) ? Number(globalValue("magnification", 1.65)).toFixed(2) + "×" : qsTr("Off"))]
+            readOnlyRow(qsTr("Magnification"), shared("magnificationEnabled", true) ? Number(shared("magnification", 1.65)).toFixed(2) + "×" : qsTr("Off"))]
             .concat(Number(panelValue("iconGlow", 0)) > 0
                 ? summaryRows(["iconGlow", "iconGlowReach", "iconGlowColor"]) : [])
             .concat(Boolean(panelValue("hologramIcons", false))
@@ -2168,7 +2178,8 @@ Window {
             || orientations.some(function(orientation) { return wanted.includes(orientation); });
     }
     function panelThemeRows() {
-        const available = resolvedThemes().filter(themeFitsSelectedPanel);
+        // An icon preset or a 3D placement being tried takes no decoration.
+        const available = auditionBusy && auditionKind !== "panel" ? [] : resolvedThemes().filter(themeFitsSelectedPanel);
         const platform = function(theme) {
             return EditorModel.platformTier((theme.panelStyle || {}).rendererTier
                 || (theme.capabilities || {}).preferredRendererTier);
@@ -2927,8 +2938,16 @@ Window {
             close();
     }
 
+    // Whether the window may go. A trial is taken back first; one that could
+    // not be taken back keeps waiting for its screen, and the window does not
+    // wait with it.
+    function leavesTrial() {
+        const waiting = auditionStatus.state === "BLOCKED";
+        return !auditionBusy || performAuditionAction("cancel", "") || waiting;
+    }
+
     function cancelStudioChanges() {
-        if (auditionBusy && !performAuditionAction("cancel", "")) return;
+        if (!leavesTrial()) return;
         discardStudioChanges();
         close();
     }
@@ -3507,7 +3526,7 @@ Window {
         }
     }
     onClosing: function(event) {
-        if (auditionBusy && !performAuditionAction("cancel", "")) {
+        if (!leavesTrial()) {
             event.accepted = false;
             return;
         }
@@ -4188,6 +4207,9 @@ Window {
 
                     Repeater {
                         model: root.currentSubtabs
+                        // Another section's tabs replace these one by one,
+                        // which leaves the bar on the first of them.
+                        onModelChanged: studioTabs.currentIndex = Qt.binding(function() { return root.subTabIndex; })
 
                         delegate: TabButton {
                             id: tabButton
@@ -4303,8 +4325,8 @@ Window {
             // why, and the way to the button that ends it.
             Kirigami.InlineMessage {
                 objectName: "studio-profile-recovery"
-                visible: root.profileRecoveryWaits && (studioForm.visible || root.currentWidgetsPage)
-                    && !root.newPanelPicked
+                visible: root.profileRecoveryWaits && !root.newPanelPicked
+                    && (studioForm.visible || root.currentWidgetsPage || root.currentUpdatesPage)
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Warning
                 text: root.profileRefusal

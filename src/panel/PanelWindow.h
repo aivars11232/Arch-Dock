@@ -693,7 +693,7 @@ private:
     [[nodiscard]] QVariantMap themeCandidateFor(const ArchDock::PanelDefinition &candidate,
                                                 const QString &themeId) const;
     [[nodiscard]] std::optional<QVariantMap> presetFreeHostGeometry(
-        const ArchDock::PanelDefinition &definition, QString *errorCode) const;
+        const ArchDock::PanelDefinition &definition, QString *errorCode, bool *answered = nullptr) const;
     // `keepApart`: the widget moves on afterwards if it then stands too close
     // to another free panel, as when its owner moved it; a profile, a preview
     // or a panel put back keeps the place it is given. `size`: whether the
@@ -777,6 +777,17 @@ private:
     // `leftAlone`: a panel whose interrupted trial could not be put back.
     void synchronizeFreePanels(const QString &leftAlone = {});
     void restoreFreePanelHost(const ArchDock::FreePanelController &controller, const QString &panelId);
+    // Panel Studio's draft and a preset tried on the desktop place a panel
+    // only while they are shown, and put it back themselves.
+    [[nodiscard]] bool freePanelShownForNow(const QString &panelId) const;
+    // Where Plasma put a new free panel, saved once the panel has grown to its
+    // size and nothing else places it; asked again every 4 s until then.
+    void savePlaceOfNewFreePanel(const QString &panelId);
+    // Where Plasma holds the free panel, saved as its place; false when Plasma
+    // did not answer.
+    [[nodiscard]] bool saveFreePanelPlace(const ArchDock::PanelDefinition &panel);
+    // The same for every free panel on the desktop.
+    void saveFreePanelPlaces();
     // Moves a free panel's widget to the place and size its record holds.
     void moveFreePanelToSavedPlace(const QString &panelId);
     [[nodiscard]] ArchDock::FreePanelCreationResult createFreePanelTransaction(

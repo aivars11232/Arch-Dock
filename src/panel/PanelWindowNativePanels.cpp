@@ -1589,7 +1589,9 @@ QVariantMap PanelWindow::removePanel(const QString &panelId)
         return refusedAndKept(QStringLiteral("native-removal-refused"),
                               tr("Plasma refused to remove this panel. Try again, or remove it in Plasma's edit mode."));
     }
-    m_panelRegistry.removePanel(panelId);
+    if (!m_panelRegistry.removePanel(panelId))
+        return refusedAndKept(QStringLiteral("record-removal-persist-failed"),
+                              tr("Arch Dock could not save that this panel is removed. Try again."));
     reportRemovedPanel(kept, cause);
     updateDesktopSuite();
     return removed;

@@ -735,6 +735,25 @@ void PanelModelTest::serializationExcludesTransientRuntimeState()
         extensions.value(QStringLiteral("durableExtension")).toString(),
         QStringLiteral("keep-me"));
     QCOMPARE(parsed->toPersistedMap(), parsed->toPersistedMap());
+
+    // A setting an older version did not know and kept aside is a setting
+    // again, in one reading; one the record has too is the record's.
+    QVariantMap aside = PanelDefinition::defaults(QStringLiteral("aside"), QStringLiteral("Aside"),
+                                                  QStringLiteral("bottom"), false).toPersistedMap();
+    QVERIFY(aside.contains(QStringLiteral("iconSize")));
+    const int size = aside.value(QStringLiteral("iconSize")).toInt();
+    aside.remove(QStringLiteral("panelGlow"));
+    aside.insert(QStringLiteral("extensions"),
+                 QVariantMap{{QStringLiteral("panelGlow"), 0.7}, {QStringLiteral("iconSize"), size + 9},
+                             {QStringLiteral("notKnownHere"), 3}});
+    const auto once = PanelDefinition::fromLegacyMap(aside);
+    QVERIFY(once.has_value());
+    QCOMPARE(once->toLegacyMap().value(QStringLiteral("panelGlow")).toDouble(), 0.7);
+    QCOMPARE(once->iconStyle.size, size);
+    QCOMPARE(once->extensions, (QVariantMap{{QStringLiteral("notKnownHere"), 3}}));
+    const auto twice = PanelDefinition::fromLegacyMap(once->toLegacyMap());
+    QVERIFY(twice.has_value());
+    QVERIFY(*once == *twice);
 }
 
 void PanelModelTest::legacyFixturesMigrateWithoutDataLoss()

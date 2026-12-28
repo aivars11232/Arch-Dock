@@ -39,7 +39,13 @@ public:
         std::function<bool(const PanelDefinition &, QString *)> remove;
         std::function<bool(const QList<PanelDefinition> &, const QList<PanelDefinition> &, QString *)> commit;
         std::function<void()> publish;
-        // Not needed for an apply. Whether the panel's owner has removed its
+        // Not needed for an apply. Saves where the free panels stand now,
+        // before a profile takes the desktop as it is.
+        std::function<void()> takePlaces;
+        // Not needed either. Gives a list left without a single panel the
+        // built-in ones, switched off: an apply needs panels to go back to.
+        std::function<void()> refill;
+        // Not needed either. Whether the panel's owner has removed its
         // widget and only Plasma's last word on it is waited for: the panel
         // counts as gone, so the profile's gets a new widget and the old one
         // is left to go.

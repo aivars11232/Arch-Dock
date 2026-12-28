@@ -183,6 +183,7 @@ QVariantMap ProfileManager::createProfile(const QString &name)
         return ArchDock::Updates::UpdateHold::refusedChange();
     const auto guarded = guard(); if (!guarded.isEmpty()) return failure(guarded);
     if (!m_operations.snapshot) return failure(QStringLiteral("profile-host-operations-unavailable"));
+    if (m_operations.takePlaces) m_operations.takePlaces();
     QString code;
     const auto panels = withoutLeaving(m_operations.snapshot(&code));
     if (!code.isEmpty()) return failure(code);
@@ -201,6 +202,7 @@ QVariantMap ProfileManager::saveProfile(const QString &id, int revision)
     if (!profile) return failure(code);
     if (profile->revision != revision) return failure(QStringLiteral("stale-profile-revision"));
     if (!m_operations.snapshot) return failure(QStringLiteral("profile-host-operations-unavailable"));
+    if (m_operations.takePlaces) m_operations.takePlaces();
     const auto panels = withoutLeaving(m_operations.snapshot(&code));
     if (!code.isEmpty()) return failure(code);
     profile->panels = ProfileDefinition::capture(profile->name, panelsOnTheDesktop(panels)).panels;
@@ -265,6 +267,7 @@ QVariantMap ProfileManager::applyProfile(const QString &id, int revision)
     QString code; const auto profile = m_store.load(id, &code);
     if (!profile) return failure(code);
     if (profile->revision != revision) return failure(QStringLiteral("stale-profile-revision"));
+    if (m_operations.refill) m_operations.refill();
     if (m_operations.snapshot)
     {
         QString snapshotCode;

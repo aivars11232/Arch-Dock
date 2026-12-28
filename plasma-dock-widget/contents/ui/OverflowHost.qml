@@ -40,6 +40,10 @@ Window {
     readonly property var panelWindow: placeholder ? placeholder.Window.window : null
     readonly property bool hosting: wanted && panelWindow !== null && panelWindow.visible
     readonly property bool alongWidth: edge === "top" || edge === "bottom"
+    // The panel's screen, by name ("" while it has none), and the one this
+    // window was shown on.
+    readonly property string screenName: placeholder ? String(placeholder.Screen.name || "") : ""
+    property string shownOn: ""
     readonly property rect screenRect: screen
         ? Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height) : Qt.rect(0, 0, 1920, 1080)
     // Where the panel's window stands on the screen.
@@ -74,10 +78,9 @@ Window {
     flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
     // The panel's own screen, found by its name.
     screen: {
-        const name = placeholder ? String(placeholder.Screen.name || "") : ""
         const screens = Qt.application.screens
         for (let index = 0; index < screens.length; ++index)
-            if (screens[index].name === name) return screens[index]
+            if (screens[index].name === screenName) return screens[index]
         return screens.length ? screens[0] : null
     }
     x: origin.x
@@ -135,14 +138,49 @@ Window {
     // panel is gone, and this window mostly with it.
     onHostingChanged: {
         if (hosting)
-            visible = true
+            enter()
         else
             Qt.callLater(leave)
     }
-    Component.onCompleted: visible = hosting
+    Component.onCompleted: if (hosting) enter()
 
+    // Still shown (Plasma hides a panel, moves it and shows it again in one
+    // go), it is on the screen it was on.
+    function enter() {
+        const now = placeholder ? String(placeholder.Screen.name || "") : ""
+        if (visible) {
+            if (now !== shownOn)
+                Qt.callLater(moveOver)
+            return
+        }
+        shownOn = now
+        visible = true
+    }
     function leave() {
         if (!hosting)
             visible = false
+    }
+
+    // A window along an edge belongs to the screen it was shown on: when the
+    // panel goes to another one, it is shown again there, a turn later too.
+    onScreenNameChanged: {
+        if (screenName === "")
+            shownOn = ""
+        else if (screenName !== shownOn)
+            Qt.callLater(moveOver)
+    }
+    function moveOver() {
+        if (!hosting || screenName === "" || screenName === shownOn)
+            return
+        visible = false
+        enter()
+    }
+    // The compositor closes it with its screen. Should the panel still be
+    // there, on a screen, it is shown again.
+    onVisibleChanged: if (!visible && hosting) closed.restart()
+    Timer {
+        id: closed
+        interval: 1000
+        onTriggered: if (host.hosting && !host.visible && host.screenName !== "") host.enter()
     }
 }

@@ -489,6 +489,7 @@ private slots:
     void preservesFreePanelForFreeSurface();
     void lightensOld3DDefaultsOnce();
     void namesPanelsByWhatTheyAre();
+    void whatIsRemovedStaysRemoved();
     void normalizesFreeHostAssociationStates();
     void migratesLegacyFreeHostAssociationWithoutDataLoss();
     void backsUpFlatRecordsBeforeStableMigration();
@@ -1094,6 +1095,92 @@ void PanelRegistryTest::namesPanelsByWhatTheyAre()
     QVERIFY(reloaded.updatePanelChecked(QStringLiteral("free-3"), {{QStringLiteral("name"), QStringLiteral("Dock panel")}}));
     PanelRegistry again;
     QCOMPARE(again.panelName(QStringLiteral("free-3")), QStringLiteral("Dock panel"));
+
+    // No copy of the settings can be made: the panels load with the names they
+    // have, and get the new ones once one can be.
+    settings.setValue(QStringLiteral("dock/panels"), [&] {
+        QJsonArray records = QJsonDocument::fromJson(QSettings().value(QStringLiteral("dock/panels")).toByteArray()).array();
+        QJsonObject record = records.first().toObject();
+        record.insert(QStringLiteral("name"), QStringLiteral("Free panel 3"));
+        records.replace(0, record);
+        return QJsonDocument(records).toJson(QJsonDocument::Compact);
+    }());
+    settings.remove(QStringLiteral("migrations/panelNames"));
+    settings.sync();
+    const QString root = ArchDock::ConfigurationBackup::defaultRoot();
+    const QString aside = root + QStringLiteral("-aside");
+    QVERIFY(QDir().rename(root, aside));
+    QTemporaryDir elsewhere;
+    QVERIFY(QFile::link(elsewhere.path(), root));
+    {
+        PanelRegistry unnamed;
+        QVERIFY(!unnamed.persistenceBlocked());
+        QCOMPARE(unnamed.panelIds().size(), 5);
+        QCOMPARE(unnamed.panelName(QStringLiteral("free-3")), QStringLiteral("Free panel 3"));
+    }
+    QVERIFY(QFile::remove(root));
+    QVERIFY(QDir().rename(aside, root));
+    PanelRegistry named;
+    QCOMPARE(named.panelName(QStringLiteral("free-3")), QStringLiteral("Ring"));
+}
+
+// Whoever removed every panel gets none back at the next start, also where the
+// settings of a very early version were once copied; and a panel whose removal
+// or making cannot be saved is as it was.
+void PanelRegistryTest::whatIsRemovedStaysRemoved()
+{
+    QSettings settings;
+    settings.setValue(QStringLiteral("dock/panels"), QByteArrayLiteral("[]"));
+    settings.setValue(QStringLiteral("dock/panelsLegacyV1Backup"), QByteArrayLiteral("[{\"id\":\"old\"}]"));
+    settings.sync();
+    const auto shown = [](const PanelRegistry &registry) {
+        QStringList shown;
+        for (const QString &id : registry.panelIds())
+            if (registry.panelValue(id, QStringLiteral("visible")).toBool())
+                shown.append(id);
+        return shown;
+    };
+    {
+        PanelRegistry registry;
+        QVERIFY2(!registry.persistenceBlocked(), qPrintable(registry.migrationDiagnostic()));
+        QCOMPARE(registry.panelIds().size(), 3);
+        QCOMPARE(shown(registry), QStringList{});
+    }
+    settings.sync();
+    QCOMPARE(settings.value(QStringLiteral("dock/panelsLegacyV1Backup")).toByteArray(),
+             QByteArrayLiteral("[{\"id\":\"old\"}]"));
+
+    PanelRegistry registry;
+    const QString panel = registry.addPanel(QStringLiteral("left"), QStringLiteral("empty"));
+    QVERIFY(!panel.isEmpty());
+    const QStringList before = registry.panelIds();
+    const QString path = settings.fileName();
+    const auto permissions = QFile::permissions(path);
+    const auto restore = qScopeGuard([&] { QFile::setPermissions(path, permissions); });
+    QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner));
+    QVERIFY(!registry.removePanel(panel));
+    QCOMPARE(registry.panelIds(), before);
+    QVERIFY(registry.addPanel(QStringLiteral("right"), QStringLiteral("empty")).isEmpty());
+    QCOMPARE(registry.panelIds(), before);
+    QVERIFY(QFile::setPermissions(path, permissions));
+    QVERIFY(registry.removePanel(panel));
+    QVERIFY(!PanelRegistry().panelIds().contains(panel));
+
+    // Every panel gone while Arch Dock runs: a profile can still be applied.
+    auto own = ArchDock::PanelDefinition::defaults(QStringLiteral("panel-9"), QStringLiteral("Own"),
+        QStringLiteral("left"), false);
+    own.settingsRevision = 1;
+    QString error;
+    QVERIFY2(registry.persistPanelSetTransaction(registry.panelDefinitions(), {own.normalized()}, &error),
+             qPrintable(error));
+    registry.refillEmptyList();
+    QCOMPARE(registry.panelIds(), QStringList{QStringLiteral("panel-9")});
+    QVERIFY(registry.removePanel(QStringLiteral("panel-9")));
+    QCOMPARE(registry.panelIds(), QStringList{});
+    registry.refillEmptyList();
+    QCOMPARE(registry.panelIds().size(), 3);
+    QCOMPARE(shown(registry), QStringList{});
+    QCOMPARE(PanelRegistry().panelIds(), registry.panelIds());
 }
 
 void PanelRegistryTest::normalizesFreeHostAssociationStates()

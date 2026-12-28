@@ -3260,6 +3260,9 @@ function folderShapePlanned(shape, options) {
     // How far out is of use: a way that needs more than another did is not
     // chosen.
     let farthestOut = Infinity;
+    // Only the children at rest need room on the screen, not the places past
+    // an open path's ends where they fade.
+    let restOnly = false;
     // Some of the children at `points`, enough to tell whether they leave the
     // screen on the way out.
     function someOf(points) {
@@ -3952,19 +3955,20 @@ function folderShapePlanned(shape, options) {
             for (const point of loop)
                 places.push(point);
         // On a plane a child fading out past an end is drawn where the
-        // screen has room there, but takes no room from the shape at rest.
+        // screen has room there, but takes no room from the shape at rest;
+        // nor does it anywhere else once nothing fits together with it.
         const passing = [];
+        const ends = project || restOnly ? passing : places;
         if (result.grid) {
             const coming = result.grid.cells[0], going = result.grid.cells[result.grid.cells.length - 1];
             for (const point of coming.concat(going))
-                (project ? passing : places).push(point);
+                ends.push(point);
         } else if (!result.closed) {
             const s = result.samples;
             const head = { x: s[0].x - s[1].x, y: s[0].y - s[1].y };
             const tail = { x: s[s.length - 1].x - s[s.length - 2].x, y: s[s.length - 1].y - s[s.length - 2].y };
             const headLength = Math.hypot(head.x, head.y) || 1, tailLength = Math.hypot(tail.x, tail.y) || 1;
             const past = result.planePitch || result.pitch;
-            const ends = project ? passing : places;
             ends.push(along(s[0], { x: head.x / headLength, y: head.y / headLength }, past));
             ends.push(along(s[s.length - 1], { x: tail.x / tailLength, y: tail.y / tailLength }, past));
         }
@@ -4089,7 +4093,7 @@ function folderShapePlanned(shape, options) {
     // size its own place gives it.
     const follows = project && kind === "fan" && value.hug && typeof value.hug.rimAt === "function";
     // A fan hugging the rim follows the panel and does not turn.
-    const turns = follows ? [0]
+    let turns = follows ? [0]
         : [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90].concat(project ? [] : [180]);
     // The first way out that fits, else the one that leaves the screen least;
     // `again` where the search in haste found none.
@@ -4152,7 +4156,18 @@ function folderShapePlanned(shape, options) {
         return best;
     }
     const found = firstFitting(false);
-    if (!haste || found && found.overflow <= 0.5)
+    if (found && found.overflow <= 0.5)
+        return found;
+    if (!project && !ringLike) {
+        // In a corner of the screen: the children at rest matter more than
+        // the places where they fade, and the way with room can lie between a
+        // side and the other way.
+        restOnly = true;
+        turns = turns.concat([105, -105, 120, -120, 135, -135, 150, -150, 165, -165]);
+        const resting = firstFitting(false);
+        return resting && resting.overflow <= 0.5 ? resting : found;
+    }
+    if (!haste)
         return found;
     haste = false;
     apart = false;

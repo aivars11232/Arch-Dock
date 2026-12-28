@@ -660,7 +660,9 @@ ContainmentItem {
         const own = String(dockApplet && dockApplet.barRowSegment || "")
         if (segments.length === 1 && own !== "" && own !== String(segments[0]) && named.includes(own))
             return own
-        return segments.length === 0 || named.includes(String(segments[0])) ? "" : named.find(name => !segments.includes(name)) || ""
+        if (segments.length === 0 || named.includes(String(segments[0])))
+            return ""
+        return named.includes("main") && !segments.includes("main") ? "main" : named.find(name => !segments.includes(name)) || ""
     }
     // ("": the place of a segment that is gone and was called what the row is now.)
     function nameNow(token) {

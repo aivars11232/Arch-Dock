@@ -75,8 +75,10 @@ QVariantMap freeUrlEntry(const QUrl &url,
             iconName = QStringLiteral("application-x-executable");
         if (desktopIdentity)
         {
+            // The file's name as the application's too: one with a space or a
+            // '+' (Wine) is the running application's identity by that alone.
             *desktopIdentity = ArchDock::IconEntryIdentity::forApplication(
-                QString{}, info.fileName());
+                info.fileName(), info.fileName());
         }
     }
     else

@@ -2602,6 +2602,35 @@ TestCase {
         compare(flipped.turn, 180)
         verify(flipped.bounds.x >= 1920 - 160 - 0.5 && flipped.bounds.y >= 1080 - 200 - 0.5)
     }
+    function test_aFanInACornerOfTheScreenShowsItsChildren_data() {
+        return [
+            { tag: "bottom left", x: 175, y: 905 }, { tag: "bottom right", x: 1745, y: 905 },
+            { tag: "top left", x: 175, y: 175 }, { tag: "top right", x: 1745, y: 175 },
+            { tag: "bottom edge", x: 960, y: 905 }
+        ]
+    }
+    function test_aFanInACornerOfTheScreenShowsItsChildren(data) {
+        // A flat ring of eight icons there, and each of them a folder: some
+        // face the corner, and the way with room is more than a right angle
+        // to a side of that.
+        const icons = []
+        for (let index = 0; index < 8; ++index)
+            icons.push({ x: data.x + 145 * Math.cos(index * Math.PI / 4),
+                         y: data.y + 145 * Math.sin(index * Math.PI / 4) })
+        for (let folder = 0; folder < 8; ++folder) {
+            const shape = LayoutEngine.folderShape("fan", { folder: icons[folder],
+                outward: { x: Math.cos(folder * Math.PI / 4), y: Math.sin(folder * Math.PI / 4) },
+                iconSize: 52, cellWidth: 108, cellHeight: 92, gap: 6, count: 6, fanOpening: 90,
+                ringSize: "small", panelRadius: 145, obstacleSize: 52, outlineMargin: 6,
+                obstacles: icons.filter(function(icon, index) { return index !== folder }),
+                screen: { x: 12, y: 12, width: 1896, height: 1056 } })
+            const shown = layoutOf(shape, 6).entries.filter(function(entry) { return entry.onTrack })
+            verify(shown.length >= 2, "folder " + folder + " shows " + shown.length)
+            for (const child of shown)
+                verify(child.x >= 38 && child.x <= 1882 && child.y >= 38 && child.y <= 1042,
+                       "folder " + folder + ", a child at " + Math.round(child.x) + "," + Math.round(child.y))
+        }
+    }
     function test_folderPathsWrapAround_data() {
         return [
             { tag: "fan/24", kind: "fan", count: 24 }, { tag: "arc/24", kind: "arc", count: 24 },

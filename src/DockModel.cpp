@@ -81,14 +81,27 @@ namespace
             return {};
         }
 
-        if (ArchDock::NetworkDrives::pathExists(desktopFileName))
+        // A name alone is looked for among the applications only: the program's
+        // own folder is the home folder, where a game's folder may have it.
+        QString inApplications = QStringLiteral("applications/") + desktopFileName;
+        if (QDir::isAbsolutePath(desktopFileName))
         {
-            return desktopFileName;
+            if (ArchDock::NetworkDrives::pathExists(desktopFileName))
+            {
+                return desktopFileName;
+            }
+            // The application installed from another place (Flatpak, then the
+            // distribution's package) keeps its file's name. Not one on a
+            // drive that does not answer.
+            const qsizetype folder = desktopFileName.lastIndexOf(QStringLiteral("/applications/"));
+            if (folder < 0 || !ArchDock::NetworkDrives::instance().answers(desktopFileName))
+            {
+                return {};
+            }
+            inApplications = desktopFileName.mid(folder + 1);
         }
 
-        return QStandardPaths::locate(
-            QStandardPaths::GenericDataLocation,
-            QStringLiteral("applications/") + desktopFileName);
+        return QStandardPaths::locate(QStandardPaths::GenericDataLocation, inApplications);
     }
 
     // KWin names a window's desktop file without its ending, in the case the

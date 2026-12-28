@@ -42,6 +42,7 @@ private slots:
     void aPinnedApplicationTakesTheWindowsOfItsClass();
     void windowIdsNeverLookLikeReadings();
     void openApplicationsStandInTheOrderTheyWereOpened();
+    void aFolderIsNoApplicationsDesktopFile();
     void pinnedIconsFollowTheirDesktopFiles();
     void aPinnedApplicationShowsWhatTheMenuEditorChanged();
 
@@ -895,6 +896,26 @@ void DockModelTest::openApplicationsStandInTheOrderTheyWereOpened()
     }
 }
 
+// A window without a desktop file is no application because a folder in the
+// folder Arch Dock runs in (the home folder) has its name.
+void DockModelTest::aFolderIsNoApplicationsDesktopFile()
+{
+    const QString before = QDir::currentPath();
+    const auto back = qScopeGuard([&before] { QDir::setCurrent(before); });
+    QVERIFY(QDir(m_desktopDirectory.path()).mkpath(QStringLiteral("archdocktest-game")));
+    QVERIFY(QDir::setCurrent(m_desktopDirectory.path()));
+    WindowModel windowModel;
+    DockModel model(windowModel);
+    WindowItem window;
+    window.internalId = QStringLiteral("game-window");
+    window.resourceClass = QStringLiteral("archdocktest-game");
+    windowModel.setWindows({window});
+    const QVariantList open = model.panelEntries(QStringLiteral("tasks"));
+    QCOMPARE(open.size(), 1);
+    const QString id = open.first().toMap().value(QStringLiteral("appId")).toString();
+    QCOMPARE(model.desktopFileForApplication(id), QString());
+}
+
 // A pinned application shows the icon its desktop file names now; the one it
 // was pinned with stands in for a file that is gone or names none, and an
 // icon chosen by hand stays.
@@ -1027,6 +1048,11 @@ void DockModelTest::aPinnedApplicationShowsWhatTheMenuEditorChanged()
     const QString elsewhere = shared.filePath(fileName);
     QCOMPARE(DockModel::withUsersCopy(elsewhere), elsewhere);
     QCOMPARE(model.desktopFileForApplication(fileName), installed);
+    // Installed from another place instead, its file is found by its name.
+    const QString away = shared.filePath(QStringLiteral("away"));
+    QVERIFY(QFile::rename(installed, away));
+    QCOMPARE(model.desktopFileForApplication(fileName), edited);
+    QVERIFY(QFile::rename(away, installed));
 
     // A click, New Window and the menu's own actions start the copy.
     QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::LaunchRequested);

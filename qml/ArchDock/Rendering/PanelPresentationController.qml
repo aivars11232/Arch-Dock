@@ -217,10 +217,15 @@ Item {
             root.deferredRequest = ""
             return root.deliver("reveal")
         }
+        // A panel that rests closed and was about to close comes back closed.
+        const closing = root.restingState === "collapsed" && root.deferredRequest === "collapse"
         pendingTimer.stop()
         root.pendingRequest = ""
         root.deferredRequest = ""
-        return root.deliver("conceal")
+        const changed = root.deliver("conceal")
+        if (closing)
+            root.deliver("collapse")
+        return changed
     }
 
     onGuardsActiveChanged: root.evaluateDeferred()

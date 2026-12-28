@@ -321,7 +321,11 @@ ColumnLayout {
         enabled: root.canManage
         text: qsTr("Enable Global Profile Shortcuts")
         checked: root.shortcutStatus.enabled === true
-        onClicked: root.request("shortcuts-enabled", checked ? "true" : "false")
+        // A refused change leaves the box as the shortcuts are.
+        onClicked: {
+            root.request("shortcuts-enabled", checked ? "true" : "false");
+            checked = Qt.binding(function() { return root.shortcutStatus.enabled === true; });
+        }
         Accessible.name: text
     }
     TextField {

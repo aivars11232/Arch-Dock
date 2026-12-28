@@ -105,7 +105,7 @@ KNOWN_LIMITATIONS.md.
 
 ## Bug scan before 0.1.1-60 — 2026-12-28 (after 0.1.1-59)
 
-Eleven rounds of reading, each finding checked by a second reader, corrected and
+Fourteen rounds of reading, each finding checked by a second reader, corrected and
 given a test. The first five are in the sections above; what the later ones
 changed that is good to know:
 
@@ -138,6 +138,43 @@ changed that is good to know:
 - **The bell opens files and links through Arch Dock** (`openDockUrl`): from the
   bars' program KDE would ask which application to use. **Profiles > Delete**
   asks first.
+- **Where a new free panel stands.** Plasma chooses the place and the widget tells
+  of moves only once it has stood 3 s, so a panel never moved by hand kept the
+  made-up (240, 180) in its record. `createFreePanelTransaction` reads the place
+  4 s later (again every 4 s while a draft, a trial, a profile or an update has
+  the panel), a trial that is applied half a second later, and a profile that is
+  made or saved reads every free panel's first (`saveFreePanelPlaces`).
+- **`OverflowHost` belongs to the screen it was shown on**: when the panel's
+  screen has another name it is hidden and shown again a turn later
+  (`moveOver`), and closed by the compositor with its screen it comes back
+  while its panel is on one. Plasma hides a panel, moves it and shows it again
+  in one go: the window is still shown then, and on the old screen (`enter`).
+- **A trial that cannot be taken back** (BLOCKED: its screen is gone) no longer
+  keeps Panel Studio open: `leavesTrial`. While a preset is tried on a panel its
+  theme cards are made from the tried panel (`resolvedThemeDefinitions`).
+- **A panel that rests closed** and was about to close when Plasma hid it comes
+  back closed (`applyHostVisibility`).
+- **An empty saved panel list** (every panel removed after an imported profile
+  took the built-in records' place) makes the three built-in panels switched
+  off, and never touches the copy of a v1 list. Old panel names, like the light
+  3D defaults, are never a reason to load no panels.
+- **`addPanel` and `removePanel` answer whether the change was saved**; not
+  saved, the panels are as they were.
+- **Settings an older version kept under `extensions`** are settings again in one
+  reading (`PanelDefinition::fromLegacyMap`).
+- **A launcher's file that is gone** is looked for by its name among the
+  installed applications (`desktopFilePath`), and a name alone is never taken
+  for a file in the home folder.
+- **With every panel removed while Arch Dock runs**, applying a profile first puts
+  the built-in ones back, switched off (`PanelRegistry::refillEmptyList`): an
+  apply needs panels to go back to.
+- **A flat folder shape in a corner of the screen** is searched for a second time
+  where nothing fits: only the children at rest count then, and it may turn up
+  to 165 degrees either way (`folderShapePlanned`, `restOnly`). A shape that
+  fits is where it was.
+- **`as` is a word of its own in Qt's JavaScript** (`x as Type`), also at the
+  start of a line: a test helper of that name was never called. Not to be used
+  as a name.
 
 ## Glass bubbles and symbol styles on a bar — 2026-12-26 (after 0.1.1-58)
 

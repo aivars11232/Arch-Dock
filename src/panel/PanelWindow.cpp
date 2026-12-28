@@ -214,6 +214,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                     // Also after a pass under way as the update began.
                     m_nativePanelRecoveryHeld = true;
                     resumeHeldPanelRecovery();
+                    // And a free panel moved meanwhile keeps its place.
+                    saveFreePanelPlaces();
                 }
             });
     m_engine.rootContext()->setContextProperty(QStringLiteral("archDockUpdates"), m_updates);

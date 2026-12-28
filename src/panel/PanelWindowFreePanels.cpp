@@ -609,8 +609,7 @@ void PanelWindow::checkRequestedRemovals()
         }
         else
         {
-            m_panelRegistry.removePanel(panelId);
-            removed = !m_panelRegistry.panelIds().contains(panelId);
+            removed = m_panelRegistry.removePanel(panelId) && !m_panelRegistry.panelIds().contains(panelId);
         }
         // The record changed either way (a free one may have let go of its
         // widget even when it could not be deleted).
@@ -788,6 +787,9 @@ ArchDock::FreePanelCreationResult PanelWindow::createFreePanelTransaction(
         QString defaultError;
         if (!applyPresetDefaultsToNewPanel(result.panelId, &defaultError))
             qWarning() << "Could not apply preset defaults to the new free panel" << result.panelId << defaultError;
+        // Plasma chose its place. The widget tells of moves only once it has
+        // stood a few seconds, so that place is read here, grown as it is then.
+        savePlaceOfNewFreePanel(result.panelId);
     }
     return result;
 }
@@ -1733,19 +1735,21 @@ print("ARCHDOCK_RESULT:" + String(outcome));
     return freePanelRemovalOutcome(evaluatePlasmaScriptResultOptional(script));
 }
 
+bool PanelWindow::freePanelShownForNow(const QString &panelId) const
+{
+    const bool drafted = m_studioDraftHostBusy ||
+        std::any_of(m_studioDraftRestores.cbegin(), m_studioDraftRestores.cend(),
+                    [&panelId](const StudioDraftHost &host) { return host.panelId == panelId; });
+    return drafted || (m_presetAudition && m_presetAudition->state() != QStringLiteral("IDLE") &&
+        m_presetAudition->status().value(QStringLiteral("panelId")).toString() == panelId);
+}
+
 void PanelWindow::freePanelMoved(const QString &panelId)
 {
     if (ArchDock::Updates::UpdateHold::held() || profileBusy())
         return;
-    // Panel Studio's draft and a preset tried on the desktop place the panel
-    // only while they are shown, and put it back themselves.
-    const bool drafted = m_studioDraftHostBusy ||
-        std::any_of(m_studioDraftRestores.cbegin(), m_studioDraftRestores.cend(),
-                    [&panelId](const StudioDraftHost &host) { return host.panelId == panelId; });
-    const bool previewed = m_presetAudition && m_presetAudition->state() != QStringLiteral("IDLE") &&
-        m_presetAudition->status().value(QStringLiteral("panelId")).toString() == panelId;
     const auto stored = m_panelRegistry.panelDefinition(panelId);
-    if (drafted || previewed || !stored)
+    if (!stored || freePanelShownForNow(panelId))
         return;
     // The widget tells of a move once: Apply, which keeps the panel where it
     // was moved to, saves the place, and Cancel puts the panel back.
@@ -1754,16 +1758,56 @@ void PanelWindow::freePanelMoved(const QString &panelId)
         m_studioDraftHost.movedByHand = true;
         return;
     }
+    (void)saveFreePanelPlace(*stored);
+}
+
+void PanelWindow::savePlaceOfNewFreePanel(const QString &panelId)
+{
+    QTimer::singleShot(4000, this, [this, panelId]
+    {
+        if (!m_panelRegistry.panelIds().contains(panelId))
+            return;
+        if (m_studioDraftHost.panelId == panelId || freePanelShownForNow(panelId) || profileBusy() ||
+            ArchDock::Updates::UpdateHold::held())
+            savePlaceOfNewFreePanel(panelId);
+        else
+            freePanelMoved(panelId);
+    });
+}
+
+bool PanelWindow::saveFreePanelPlace(const ArchDock::PanelDefinition &panel)
+{
+    const QString &panelId = panel.identity.id;
     QString error;
-    const auto geometry = presetFreeHostGeometry(*stored, &error);
+    bool answered = false;
+    const auto geometry = presetFreeHostGeometry(panel, &error, &answered);
     if (!geometry)
     {
         qWarning() << "The place free panel" << panelId << "was moved to could not be read:" << error;
-        return;
+        return answered;
     }
     // The same place again writes nothing.
     saveFreePanelPosition(panelId, qRound(geometry->value(QStringLiteral("x")).toDouble()),
                           qRound(geometry->value(QStringLiteral("y")).toDouble()));
+    return true;
+}
+
+void PanelWindow::saveFreePanelPlaces()
+{
+    if (ArchDock::Updates::UpdateHold::held() || profileBusy())
+        return;
+    const auto panels = m_panelRegistry.panelDefinitions();
+    for (const auto &panel : panels)
+    {
+        const QString &panelId = panel.identity.id;
+        if (panel.host.kind != ArchDock::PanelHostKind::FreeDesktop ||
+            !ArchDock::ProfileApplyTransaction::hosted(panel) || removalUnderWay(panel) ||
+            m_studioDraftHost.panelId == panelId || freePanelShownForNow(panelId))
+            continue;
+        // A Plasma that does not answer is not asked for every panel.
+        if (!saveFreePanelPlace(panel))
+            return;
+    }
 }
 
 void PanelWindow::saveFreePanelPosition(const QString &panelId, int x, int y)

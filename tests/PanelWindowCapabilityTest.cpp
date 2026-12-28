@@ -1254,6 +1254,7 @@ private slots:
     void aFreePanelBeingRemovedIsGoneForProfiles();
     void aRemovalOutlivesAStopOfArchDock();
     void aFreePanelMovedByHandKeepsItsPlace();
+    void freePanelsKeepThePlacePlasmaGaveThem();
     void aProfileAppliedDuringADraftKeepsItsPlace();
     void aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion();
     void aPanelsWidgetsOutliveItsWayIntoABar_data();
@@ -1295,6 +1296,7 @@ private slots:
     void profilePanelsOfferTheirOwnVisibilityModes();
     void aPanelRestingCollapsedIsSeenAtRest();
     void studioPageWheelInput();
+    void studioLightsTheTabItShows();
     void studioPanelMotionControls();
     void tiltEditorsFollowTheSelectedRenderer();
     void edgePanelIn3DOffersItsOwnSettings();
@@ -3102,6 +3104,17 @@ void PanelWindowCapabilityTest::studioEditsAProfilesPanel()
         if (const auto left = ArchDock::ProfileStore().load(id))
             QVERIFY(ArchDock::ProfileStore().remove(id, left->revision));
     });
+    const auto share = [&](const QVariantMap &shared) {
+        const QString bottom = QStringLiteral("bottom");
+        return backend.applyPanelSettingsTransaction(bottom, registry->panelDefinition(bottom)->settingsRevision,
+            {}, shared).value("success").toBool();
+    };
+    const QVariantMap drawn = backend.dockConfiguration(free);
+    const auto shareAgain = qScopeGuard([&] {
+        QVERIFY(share({{"magnificationEnabled", drawn.value("magnificationEnabled")},
+                       {"magnification", drawn.value("magnification")}}));
+    });
+    QVERIFY(share({{"magnificationEnabled", true}, {"magnification", 1.3}}));
     QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", free},
@@ -3145,6 +3158,14 @@ void PanelWindowCapabilityTest::studioEditsAProfilesPanel()
             overviewName = row.toMap().value("value").toString();
     QCOMPARE(overviewName, QStringLiteral("Work dock"));
     QCOMPARE(registry->panelName(free), QStringLiteral("Circle"));
+    // Its icons grow as the desktop's do.
+    QVariant iconRows;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "overviewIconRows", Q_RETURN_ARG(QVariant, iconRows)));
+    QString magnification;
+    for (const QVariant &row : iconRows.toList())
+        if (row.toMap().value("label").toString() == QStringLiteral("Magnification"))
+            magnification = row.toMap().value("value").toString();
+    QCOMPARE(magnification, QStringLiteral("1.30×"));
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
         Q_ARG(QVariant, (QVariantMap{{"key", "panelGlow"}, {"scope", "panel"}})), Q_ARG(QVariant, 0.8)));
     QVERIFY(popup->property("hasPendingChanges").toBool());
@@ -7729,6 +7750,16 @@ void PanelWindowCapabilityTest::newPanelTrialsOfferTheirBarsVisibilityModes()
     QCOMPARE(hiding(), QStringLiteral("line"));
     backend.setBarsCanHideForTesting(true);
     QCOMPARE(hiding(), modes.join(','));
+    // Its decorations are offered as on any panel.
+    const auto cards = [&]() {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "panelThemeRows", Q_RETURN_ARG(QVariant, rows));
+        int found = 0;
+        for (const QVariant &row : toList(rows))
+            found += toList(row.toMap().value("themes")).size();
+        return found;
+    };
+    QVERIFY(cards() > 3);
     // The mode chosen is the kept bar's.
     const QVariantMap drafted = session->updateDraft({{"visibilityMode", "dodge"}});
     QVERIFY2(drafted.value("success").toBool(), qPrintable(drafted.value("errorCode").toString()));
@@ -8972,6 +9003,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aRemovalOutlivesAStopOfArchDock"),
         QStringLiteral("draftsLeaveAFreePanelsOwnPlace"),
         QStringLiteral("aFreePanelMovedByHandKeepsItsPlace"),
+        QStringLiteral("freePanelsKeepThePlacePlasmaGaveThem"),
         QStringLiteral("aProfileAppliedDuringADraftKeepsItsPlace"),
         QStringLiteral("aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion"),
         QStringLiteral("aPanelsWidgetsOutliveItsWayIntoABar"),
@@ -15144,6 +15176,18 @@ void PanelWindowCapabilityTest::freePanelContentFollowsItsRecordAndOrdersItsOwnE
     QCOMPARE(alphaSnapshot().value("iconName"), alphaEntry.value("iconName"));
     QCOMPARE(shownIds(), QStringList({folderId, alphaId, betaId}));
 
+    // So does a Wine program, whose file's name has a space and a '+'.
+    const QUrl wineUrl = QUrl::fromLocalFile(writeDesktop(QStringLiteral("Notepad++ 8.desktop"), QStringLiteral("Notepad++")));
+    const QString wineId = ArchDock::PanelContent::urlEntryId(wineUrl.toString());
+    QVERIFY(window.addPanelEntries(panelId, {wineUrl.toString()}));
+    WindowItem notepad = first;
+    notepad.internalId = QStringLiteral("notepad");
+    notepad.desktopFileName = wineUrl.toLocalFile();
+    windows->setWindows({notepad});
+    QCOMPARE(shownIds(), QStringList({folderId, alphaId, betaId, wineId}));
+    windows->clearWindows();
+    QVERIFY(window.removePanelEntry(panelId, wineId));
+
     // Removal drops exactly one entry and is also refused for unknown ids.
     QVERIFY(!window.removePanelEntry(panelId, QStringLiteral("free-url:file:///nope")));
     QVERIFY(window.removePanelEntry(panelId, alphaId));
@@ -19057,6 +19101,34 @@ void PanelWindowCapabilityTest::studioPreviewOfASkinnedOr3DEmptyEdgePanelDrawsIt
     }
 }
 
+// Another section is opened on the tab it was left on, and that tab is lit,
+// also when it has the number of the tab left behind.
+void PanelWindowCapabilityTest::studioLightsTheTabItShows()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup = openStudio(component, QStringLiteral("bottom"));
+    QVERIFY(popup);
+    auto *tabs = popup->findChild<QQuickItem *>(QStringLiteral("studio-page-tabs"));
+    QVERIFY(tabs);
+    const auto go = [&](int section, int tab) {
+        QMetaObject::invokeMethod(popup.get(), "setMainTab", Q_ARG(QVariant, section));
+        if (tab >= 0)
+            QMetaObject::invokeMethod(popup.get(), "setSubTab", Q_ARG(QVariant, tab));
+        QCoreApplication::processEvents();
+        return QStringLiteral("%1/%2 lit %3").arg(popup->property("mainTabIndex").toInt())
+            .arg(popup->property("subTabIndex").toInt()).arg(tabs->property("currentIndex").toInt());
+    };
+    QCOMPARE(go(2, 1), QStringLiteral("2/1 lit 1"));
+    QCOMPARE(go(0, 1), QStringLiteral("0/1 lit 1"));
+    QCOMPARE(go(2, -1), QStringLiteral("2/1 lit 1"));
+    QCOMPARE(go(1, 3), QStringLiteral("1/3 lit 3"));
+    QCOMPARE(go(0, -1), QStringLiteral("0/1 lit 1"));
+}
+
 // Along a Plasma-held edge panel the panel's band runs under its segments,
 // so a segment's "Surface motion on hover" moves something only with a Solid
 // background of its own, and is offered only there. Bars and free panels
@@ -19168,6 +19240,23 @@ void PanelWindowCapabilityTest::studioSegmentMotionOnlyWithABackgroundOfItsOwn()
     QTRY_COMPARE(registry->panelDefinition(QStringLiteral("bottom"))->segments.value(1).padding, 10);
     QCOMPARE(registry->panelDefinition(QStringLiteral("bottom"))->segments.first().motionProfile,
              QStringLiteral("pulse"));
+
+    // The button beside a segment's colour gives it the colour a new segment
+    // has, and the change can be applied.
+    const auto colour = [&](const QString &value) {
+        QVariant rows;
+        QMetaObject::invokeMethod(studio.get(), "panelSegmentRows", Q_RETURN_ARG(QVariant, rows));
+        for (const QVariant &row : jsList(rows))
+        {
+            if (row.toMap().value(QStringLiteral("segmentKey")).toString() == QStringLiteral("color"))
+                QMetaObject::invokeMethod(studio.get(), "setFieldValue", Q_ARG(QVariant, row), Q_ARG(QVariant, value));
+        }
+        QMetaObject::invokeMethod(studio.get(), "applyStudioChanges");
+        return registry->panelDefinition(QStringLiteral("bottom"))->segments.value(1).color;
+    };
+    QCOMPARE(colour(QStringLiteral("#ff0000")), QStringLiteral("#ff0000"));
+    QCOMPARE(colour(QString()), ArchDock::PanelSegmentDefinition{}.color);
+    QCOMPARE(studio->property("studioError").toString(), QString());
 }
 
 // An edge panel's or a bar's Icons > Size stops at what its thickness holds
@@ -20459,6 +20548,22 @@ void PanelWindowCapabilityTest::aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel()
     QCOMPARE(bus.shell.held(), damaged ? QStringLiteral("bottom|60|none") : QStringLiteral("bottom|50|none"));
     QCOMPARE(trials->state(), QStringLiteral("BLOCKED"));
     QVERIFY(QFile::exists(journal));
+
+    // Panel Studio is not held by it: the window closes, by its button and by
+    // Cancel.
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> studio = openStudio(component, QStringLiteral("top"));
+    auto *shown = qobject_cast<QQuickWindow *>(studio.get());
+    QVERIFY(shown && shown->isVisible());
+    shown->close();
+    QVERIFY(!shown->isVisible());
+    shown->show();
+    QVERIFY(QTest::qWaitForWindowExposed(shown));
+    QVERIFY(QMetaObject::invokeMethod(studio.get(), "cancelStudioChanges"));
+    QVERIFY(!shown->isVisible());
+    QCOMPARE(trials->state(), QStringLiteral("BLOCKED"));
 }
 
 // An edge panel's screen gets another number while a preset is tried on the
@@ -20708,6 +20813,81 @@ void PanelWindowCapabilityTest::aFreePanelMovedByHandKeepsItsPlace()
     window.clearPanelSettingsPreview();
     QTRY_COMPARE(desktop.place(panel), QRect(dragged, look));
     QCOMPARE(saved(), dragged);
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
+}
+
+// A new free panel is saved where Plasma put it, without being moved by hand;
+// so is one moved while a preset was tried on it, once that is applied. A
+// profile takes every free panel where it stands.
+void PanelWindowCapabilityTest::freePanelsKeepThePlacePlasmaGaveThem()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    const auto dropJournal =
+        qScopeGuard([] { QFile::remove(ArchDock::PresetPreviewRecovery::defaultPath()); });
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && profiles && trials);
+    const auto dropMade = qScopeGuard(dropProfilesAndKeptPanels);
+    QVERIFY(switchEdgePanelsOff(window, *registry));
+    const auto saved = [&](const QString &panel)
+    {
+        return QPoint(registry->panelValue(panel, QStringLiteral("x")).toInt(),
+                      registry->panelValue(panel, QStringLiteral("y")).toInt());
+    };
+
+    const QVariantMap made = window.createFreePanel();
+    QVERIFY2(made.value(QStringLiteral("success")).toBool(),
+             qPrintable(made.value(QStringLiteral("errorCode")).toString()));
+    const QString panel = made.value(QStringLiteral("panelId")).toString();
+    const QPoint put = desktop.place(panel).topLeft();
+    QVERIFY(put != QPoint(240, 180));
+    QTRY_COMPARE_WITH_TIMEOUT(saved(panel), put, 9000);
+
+    // Tried on, moved, and kept.
+    const QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
+                                                    {QStringLiteral("presetId"), QStringLiteral("circular-blue-ring")},
+                                                    {QStringLiteral("panelId"), panel}});
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    const QPoint moved(700, 90);
+    desktop.move(panel, moved);
+    window.freePanelMoved(panel);
+    QCOMPARE(saved(panel), put);
+    const QVariantMap kept = trials->applyAsActive();
+    QVERIFY2(kept.value(QStringLiteral("success")).toBool(),
+             qPrintable(kept.value(QStringLiteral("errorCode")).toString()));
+    QTRY_COMPARE(saved(panel), moved);
+
+    // One that never told where it stands, in a profile made and saved again.
+    const auto inProfile = [&](const QVariantMap &answer) {
+        const auto stored = ArchDock::ProfileStore().load(answer.value(QStringLiteral("profileId")).toString());
+        if (stored)
+        {
+            for (const auto &definition : stored->panels)
+            {
+                if (definition.identity.id == panel)
+                    return QPoint(definition.placement.x, definition.placement.y);
+            }
+        }
+        return QPoint(-1, -1);
+    };
+    desktop.move(panel, QPoint(60, 40));
+    const QVariantMap first = profiles->createProfile(QStringLiteral("As it stands"));
+    QCOMPARE(inProfile(first), QPoint(60, 40));
+    desktop.move(panel, QPoint(90, 70));
+    QCOMPARE(inProfile(profiles->saveProfile(first.value(QStringLiteral("profileId")).toString(), 1)), QPoint(90, 70));
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 

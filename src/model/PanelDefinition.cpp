@@ -346,6 +346,25 @@ std::optional<PanelDefinition> PanelDefinition::fromLegacyMap(
         return std::nullopt;
     }
 
+    // What a newer version saved, an older one keeps under "extensions". Back
+    // in the newer one it is a setting again.
+    if (QVariantMap parked = record.value(QStringLiteral("extensions")).toMap(); !parked.isEmpty())
+    {
+        const QStringList keys = parked.keys();
+        for (const QString &key : keys)
+        {
+            if (!isDurableLegacyKey(key) || key == QStringLiteral("extensions"))
+                continue;
+            const QVariant value = parked.take(key);
+            if (!record.contains(key) && !PanelRuntimeState::isTransientLegacyKey(key))
+                record.insert(key, value);
+        }
+        if (parked.isEmpty())
+            record.remove(QStringLiteral("extensions"));
+        else
+            record.insert(QStringLiteral("extensions"), parked);
+    }
+
     // Records written before the hover reached the hovered icon alone carry
     // the magnification's old default reach (2.4 icons: the neighbours
     // reacted too) as a value of their own, since defaults are saved. It was

@@ -12,6 +12,7 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDebug>
+#include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
@@ -46,7 +47,7 @@ namespace
 
             QString desktopFilePath;
 
-            if (QFileInfo::exists(identifier))
+            if (QDir::isAbsolutePath(identifier) && QFileInfo::exists(identifier))
             {
                 desktopFilePath = identifier;
             }

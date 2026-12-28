@@ -660,8 +660,13 @@ QVariantList PanelWindow::resolvedThemeDefinitions(
     const QString &panelId,
     const QVariantMap &candidateValues) const
 {
-    const std::optional<ArchDock::PanelDefinition> current =
-        m_panelRegistry.panelDefinition(panelId);
+    // A panel a preset is tried on is taken as it is tried: a new one is in no
+    // record yet.
+    std::optional<ArchDock::PanelDefinition> current;
+    if (m_presetAudition)
+        current = m_presetAudition->previewDefinition(panelId);
+    if (!current)
+        current = m_panelRegistry.panelDefinition(panelId);
     return current ? resolvedThemeDefinitionsOn(*current, candidateValues) : QVariantList{};
 }
 

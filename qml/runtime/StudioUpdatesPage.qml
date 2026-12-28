@@ -258,7 +258,9 @@ ColumnLayout {
                     Layout.fillWidth: true
                     from: 0
                     to: Math.max(1, root.updates ? root.updates.downloadSize : 1)
-                    value: root.updates ? root.updates.received : 0
+                    // Read again when shown: a second try starts at 0 before
+                    // its first bytes come.
+                    value: visible && root.updates ? root.updates.received : 0
                 }
                 Label {
                     visible: root.updates && root.updates.step === "download"

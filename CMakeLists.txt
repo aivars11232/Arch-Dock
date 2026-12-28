@@ -1974,6 +1974,7 @@ if(BUILD_TESTING)
       aRemovalOutlivesAStopOfArchDock
       draftsLeaveAFreePanelsOwnPlace
       aFreePanelMovedByHandKeepsItsPlace
+      freePanelsKeepThePlacePlasmaGaveThem
       aProfileAppliedDuringADraftKeepsItsPlace
       aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion
       aFreePanelsTrialEndsWithThePanel
@@ -2642,7 +2643,7 @@ if(BUILD_TESTING)
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_OverflowHost.qml)
   set_tests_properties(
     overflow-host-test
-    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-two-screens.json")
 
   qt_add_executable(free-geometry-settle-test tests/FreeGeometrySettleTest.cpp src/panel/FreeGeometrySettle.h)
   target_include_directories(free-geometry-settle-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
