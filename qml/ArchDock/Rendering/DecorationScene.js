@@ -269,14 +269,23 @@ function isMetal(id) { return METALS.indexOf(String(id || "")) >= 0 }
 const PIECES = ["whole", "shape", "round"]
 function isPiece(kind) { return PIECES.indexOf(kind) >= 0 }
 const pieceGap = 0.16
-// From the middle of one to the next one's, in half-widths.
-function pieceStep(decoration) {
-    const place = decoration && decoration.hilt ? decoration.hilt.launcher : null
-    return place ? Number(place.size) + pieceGap : 0
+// How large they are, in half-widths: as on a band made for the icons (`icon`:
+// how large those are), however much wider than that this one is; those coming
+// out of another as large as it (`hiltRadius`).
+function pieceSize(decoration, choices) {
+    const place = decoration && decoration.hilt ? decoration.hilt.launcher : null, size = place ? Number(place.size) : 0
+    const own = choices && choices.hiltRadius > 0 ? 2 * choices.hiltRadius : choices && choices.icon > 0 ? size * choices.icon / 1.7 : size
+    return own > 0.999 * size ? size : own
 }
-// The parts that make piece `k`, with the icon that counts to, `away` along the
-// band from where the decoration has its launcher, and the neck joining two.
-function pieceParts(decoration, k, piece, place, away) {
+// From the middle of one to the next one's, in half-widths.
+function pieceStep(decoration, choices) {
+    const size = pieceSize(decoration, choices)
+    return size > 0 ? size + pieceGap : 0
+}
+// The parts that make piece `k`, `share` times as large as the decoration has
+// them, with the icon that counts to, `away` along the band from where it has
+// its launcher, and the neck joining two.
+function pieceParts(decoration, k, piece, place, away, share) {
     // One that is its icon itself is laid on a plate to be given a colour, a
     // picture so large that a ring of that is seen round it.
     const own = String(piece.kind || "light"), kind = !piece.colour || !isPiece(own) ? own : own === "shape" ? "symbol" : "dark"
@@ -284,9 +293,9 @@ function pieceParts(decoration, k, piece, place, away) {
     return decoration.contour.parts.filter(function(part) {
         return part.launcher === (isPiece(kind) ? "whole" : "plate")
     }).map(function(part) {
-        const picture = part.kind === "icon", size = Number(part.w) * (framed ? 1.2 : 1)
+        const picture = part.kind === "icon", size = Number(part.w) * (framed && picture ? 1.2 : 1) * share
         return Object.assign({}, part, place, { s: (Number((place || part).s) || 0) + away, piece: k, pieceKind: framed && picture ? own : kind },
-                             framed && picture ? { w: size, h: size } : ({}), own === "round" && picture ? { r: size / 2 } : ({}))
+                             framed && picture || share < 1 ? { w: size, h: size } : ({}), own === "round" && picture ? { r: size / 2 } : ({}))
     })
 }
 function neck(at, s) {
@@ -294,6 +303,10 @@ function neck(at, s) {
              shade: "cylinder", z: "front" }
 }
 
+// Where a decoration has the one at its hilt's end.
+function endPiece(decoration) {
+    return Number(decoration.contour.parts.find(function(part) { return typeof part.launcher === "string" }).s)
+}
 // The decoration with those on its hilt (`choices.hiltPieces`, {icon, kind}
 // each, from where the bar starts on): the hilt is longer by a step for each
 // past the first, past its end at the band's start, or both ways from its
@@ -303,14 +316,20 @@ function withPieces(decoration, choices) {
     const hilt = decoration ? decoration.hilt : null, place = hilt ? hilt.launcher : null
     if (!hilt) return Buttons.put(decoration, choices)
     if (!pieces.length || !place) return decoration
-    const step = pieceStep(decoration), longer = (pieces.length - 1) * step, middle = hilt.at === "middle"
+    // (On a wider band they are smaller, and the hilt shorter by that much.)
+    const size = pieceSize(decoration, choices), share = size / Number(place.size), less = Number(place.size) - size
+    const step = pieceStep(decoration, choices), middle = hilt.at === "middle"
+    const row = (pieces.length - 1) * step, longer = row - less, near = middle ? -row / 2 : less / 2 - row
     const parts = []
     let placed = false
     for (const part of decoration.contour.parts) {
         if (part.launcher === false) continue
         if (typeof part.launcher !== "string") {
             const s = Number(part.s) || 0
-            parts.push(!middle || part.at !== "middle" || !(longer > 0) ? part
+            // What holds a piece at the hilt's end goes no farther than its middle.
+            const past = !middle && less > 0 && part.launcher === true ? endPiece(decoration) + less / 2 - (s - Number(part.w) / 2) : 0
+            parts.push(past > 0 ? Object.assign({}, part, { s: s + past / 2, w: Number(part.w) - past })
+                : !middle || part.at !== "middle" || longer === 0 ? part
                 : s !== 0 ? Object.assign({}, part, { s: s + (s > 0 ? longer : -longer) / 2 })
                 : Object.assign({}, part, { w: Number(part.w) + longer }))
             continue
@@ -318,17 +337,17 @@ function withPieces(decoration, choices) {
         if (placed) continue
         placed = true
         pieces.forEach(function(piece, k) {
-            const away = k * step - (middle ? longer / 2 : longer)
+            const away = near + k * step
             if (k > 0 && !middle) parts.push(neck(part.at, (Number(part.s) || 0) + away - step / 2))
-            for (const own of pieceParts(decoration, k, piece, null, away)) parts.push(own)
+            for (const own of pieceParts(decoration, k, piece, null, away, share)) parts.push(own)
         })
     }
     return Object.assign({}, decoration, {
         room: decoration.room && !middle ? [decoration.room[0] + longer].concat(decoration.room.slice(1)) : decoration.room,
         hilt: Object.assign({}, hilt, { mouth: hilt.mouth + (middle ? longer / 2 : 0),
             cap: hilt.cap > 0 ? hilt.cap + longer : hilt.cap,
-            launcher: Object.assign({}, place, { pieces: pieces.map(function(piece, k) {
-                return Number(place.at) + k * step - (middle ? longer / 2 : 0) }) }) }),
+            launcher: Object.assign({}, place, { size: size, pieces: pieces.map(function(piece, k) {
+                return Number(place.at) + k * step - (middle ? row / 2 : less / 2) }) }) }),
         contour: Object.assign({}, decoration.contour, { parts: parts })
     })
 }
@@ -345,13 +364,13 @@ function partsFor(decoration) {
 // several), alone: `choices.hiltButtons`, as `hiltPieces` are, the first next
 // to the hilt's, along a path starting at the middle of the hilt's.
 function buttonsOut(decoration, choices) {
-    const buttons = choices && choices.hiltButtons || [], step = pieceStep(decoration)
+    const buttons = choices && choices.hiltButtons || [], step = pieceStep(decoration, choices)
     if (decoration && !decoration.hilt) return Buttons.comingOut(decoration, choices)
     if (!buttons.length || !(step > 0)) return decoration
-    const parts = []
+    const parts = [], share = pieceSize(decoration, choices) / Number(decoration.hilt.launcher.size)
     buttons.forEach(function(button, k) {
         if (!choices.hiltApart) parts.push(neck("start", (k + 0.5) * step))
-        for (const own of pieceParts(decoration, k, button, { at: "start", s: 0 }, (k + 1) * step)) parts.push(own)
+        for (const own of pieceParts(decoration, k, button, { at: "start", s: 0 }, (k + 1) * step, share)) parts.push(own)
     })
     return { id: decoration.id,
              contour: { outer: { base: 0.4 }, inner: { base: 0.4 }, body: { fill: "none" }, parts: parts,
@@ -360,7 +379,7 @@ function buttonsOut(decoration, choices) {
 // How far apart the middles of those are, in half-widths, `radius` large and
 // one over another (`down`) or side by side; and whether a wand makes them.
 function buttonStep(decoration, radius, down) {
-    return decoration && !decoration.hilt ? Buttons.outStep(decoration, radius, down) : pieceStep(decoration)
+    return decoration && !decoration.hilt ? Buttons.outStep(decoration, radius, down) : pieceStep(decoration, { hiltRadius: radius })
 }
 // Where a bar's launcher and its power button stand on a decoration that is no
 // blade (`hold` as PanelButtons.placesFor has it): { at, conjures, far }; null for

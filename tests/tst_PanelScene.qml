@@ -1941,6 +1941,32 @@ TestCase {
         compare(plain.barBodyWidth, 1)
         compare(plain.barWiderBy, 1)
     }
+    // A blade's launcher and power button are not wider with it: the bar would
+    // cut them off.
+    function test_aWiderBladesButtonsAreAsLarge_data() {
+        return ["plasma-blade-red", "twin-plasma-blade"].map(function(look) { return { tag: look } })
+    }
+    function test_aWiderBladesButtonsAreAsLarge(data) {
+        let usual = 0
+        for (const times of [1, 2]) {
+            const scene = createScene({ panelDefinition: definition({ panelDecoration: data.tag, panelDecorationAnimation: false, iconSize: 48, edge: "bottom",
+                                                                      screenEdge: "bottom", barBodyWidth: times }),
+                                        orderedEntries: row(4), surfaceSpanBefore: 60, surfaceSpanAfter: 600, barSetThickness: 44, surfaceSpanThickness: 44,
+                                        barHasWidgets: true, hiltPieces: JSON.stringify([{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }]) })
+            scene.surfaceSpanThickness = Math.max(44, scene.barThicknessWanted)
+            tryVerify(function() { return scene.barLauncherPlace && scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.buttonPictures.length === 2
+                                          && Math.abs(scene.visualPanel.baker.drawnHalfWidth - scene.barFit.halfWidth) < 0.03 * scene.barFit.halfWidth }, 30000)
+            const place = scene.barLauncherPlace
+            if (times === 1) usual = place.size
+            fuzzyCompare(place.size, usual, 1, times)
+            verify(place.size <= scene.surfaceSpanThickness + 1.5, place.size + " in a bar of " + scene.surfaceSpanThickness)
+            compare(place.places.length, 2)
+            verify(Math.abs(place.places[1] - place.places[0]) > usual)
+            fuzzyCompare(place.look.size, place.size, 0.01)
+            const drawn = findChild(scene, "panel-decoration-buttons")
+            fuzzyCompare(drawn.size, place.size, 1)
+        }
+    }
     // Its relief and thickness are told to the look on a bar alone.
     function test_aBarsLookInDepth() {
         const own = { panelDecoration: "castle-battlement", panelDecorationAnimation: false, barRelief: 0, barBodyThickness: 1.6 }

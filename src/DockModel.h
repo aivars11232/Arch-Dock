@@ -125,8 +125,9 @@ public:
                                         const QString &action);
     // KDE's menu editor leaves an installed desktop file as it is and writes a
     // changed copy into the user's own folder. That copy, or `path` itself
-    // where there is none: what an application shows and starts is read there,
-    // while the address a panel keeps stays the installed file's.
+    // where there is none, or the file of that name that is installed where
+    // `path` is gone or hidden: what an application shows and starts is read
+    // there, while the address a panel keeps stays as it was put there.
     [[nodiscard]] static QString withUsersCopy(const QString &path);
     [[nodiscard]] static QVariantMap desktopEntryActions(const QString &desktopPath);
     // True means the native asynchronous launch was accepted, not completed.

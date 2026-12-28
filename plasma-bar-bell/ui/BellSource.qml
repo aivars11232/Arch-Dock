@@ -33,7 +33,6 @@ Item {
     }
     // Those whose popup is gone and that came after the list was last open.
     property int unread: 0
-    property date lastRead: new Date()
     // How many of those there are in all, for "Clear All" to close.
     property int clearable: 0
     property bool quiet: false
@@ -76,17 +75,19 @@ Item {
             && !settings.popupBlacklistedServices.includes(String(role(row, Roles.NotifyRcNameRole) || ""))
     }
     // What the model does not keep of each, by its number: { from, unseen, can,
-    // closed }, when it came or was changed last; whether it had no popup then,
-    // and so gets none later either; what it can do, which the model forgets
-    // some minutes after that, though Plasma still does it; and whether Plasma
-    // has told that it is over.
+    // closed, read, over }, when it came or was changed last; whether it had no
+    // popup then, and so gets none later either; what it can do, which the model
+    // forgets some minutes after that, though Plasma still does it; whether
+    // Plasma has told that it is over; and whether it was in the list when that
+    // was last open, and its popup has had its time: both stay so when the PC's
+    // clock is set back.
     property var known: ({})
     function take() {
         const Roles = NotificationManager.Notifications, all = {}
         for (let row = 0; root.model && row < root.model.rowCount(); ++row) {
             const id = role(row, Roles.IdRole), from = (since(row) || new Date(0)).getTime(), past = root.known[id]
             const own = past && past.from === from ? Object.assign({}, past)
-                                                   : { from: from, unseen: !pops(row), can: null, closed: false }
+                                                   : { from: from, unseen: !pops(row), can: null, closed: false, read: false, over: false }
             if (!role(row, Roles.ExpiredRole) && !own.closed)
                 own.can = { actionNames: Array.from(role(row, Roles.ActionNamesRole) || []),
                             actionLabels: Array.from(role(row, Roles.ActionLabelsRole) || []),
@@ -102,9 +103,12 @@ Item {
     function goneAt(row) {
         const Roles = NotificationManager.Notifications, time = role(row, Roles.TimeoutRole)
         const own = root.known[role(row, Roles.IdRole)]
-        if (role(row, Roles.ExpiredRole) || own && own.unseen || !pops(row))
+        if (role(row, Roles.ExpiredRole) || own && (own.unseen || own.over) || !pops(row))
             return 0
-        return time === 0 ? Infinity : since(row).getTime() + (time > 0 ? time : settings.popupTimeout)
+        const end = time === 0 ? Infinity : since(row).getTime() + (time > 0 ? time : settings.popupTimeout)
+        if (own && end <= Date.now())
+            own.over = true
+        return end
     }
     function count() {
         const now = Date.now()
@@ -115,7 +119,8 @@ Item {
                 next = Math.min(next, gone)
             } else if (kept(row)) {
                 ++past
-                if (since(row) > root.lastRead)
+                const own = root.known[role(row, NotificationManager.Notifications.IdRole)]
+                if (!own || !own.read)
                     ++fresh
             }
         }
@@ -131,8 +136,12 @@ Item {
         id: due
         onTriggered: root.count()
     }
-    function markRead() { root.lastRead = new Date() }
-    onLastReadChanged: count()
+    function markRead() {
+        take()
+        for (const id in root.known)
+            root.known[id].read = true
+        count()
+    }
     onQuietChanged: count()
     onHeldChanged: count()
 
@@ -206,14 +215,7 @@ Item {
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.refresh()
-    }
-    function refresh() {
-        root.now = new Date()
-        // (Where the clock was set back, the list was last open now.)
-        if (root.lastRead > root.now)
-            root.lastRead = root.now
-        root.look()
+        onTriggered: { root.now = new Date(); root.look() }
     }
 
     // Plasma's desktop started again knows neither who listens nor what it had

@@ -189,10 +189,17 @@ QString DockModel::withUsersCopy(const QString &path)
                 + path.mid(applications.size());
             // A hidden copy only takes the application out of the menus, and
             // often holds no command at all.
-            return QFileInfo::exists(copy) && !desktopEntryFields(copy).hidden ? copy : path;
+            if (QFileInfo::exists(copy) && !desktopEntryFields(copy).hidden)
+            {
+                return copy;
+            }
+            break;
         }
     }
-    return path;
+    // Hidden itself, or gone: the application may be installed under the same
+    // name elsewhere.
+    const QString installed = KDesktopFile::isDesktopFile(path) ? desktopFilePath(path) : QString{};
+    return installed.isEmpty() ? path : installed;
 }
 
 DockModel::DockModel(WindowModel &windowModel, QObject *parent)

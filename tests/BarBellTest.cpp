@@ -16,6 +16,8 @@
 #include <QPluginLoader>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QScopeGuard>
+#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QTest>
 
@@ -224,18 +226,6 @@ private Q_SLOTS:
         QTRY_COMPARE(desktop.closed, QList<uint>{1});
         QTRY_COMPARE(history->rowCount(), 0);
 
-        // With the PC's clock set back, those that come from then on count, not
-        // only those after the time the list was last open at.
-        source->setProperty("lastRead", QDateTime::currentDateTime().addSecs(3600));
-        QVERIFY(QMetaObject::invokeMethod(source, "refresh"));
-        QTest::qWait(20);
-        desktop.tell(8, QStringLiteral("after the clock went back"));
-        QTRY_COMPARE(history->rowCount(), 1);
-        desktop.gone(8, 1);
-        QTRY_COMPARE(source->property("unread").toInt(), 1);
-        desktop.gone(8, 2);
-        QTRY_COMPARE(history->rowCount(), 0);
-
         // One that stays until it is closed counts where Plasma showed no
         // popup of it, also once popups are let through again.
         desktop.tell(6, QStringLiteral("shown"), {}, 0);
@@ -272,6 +262,54 @@ private Q_SLOTS:
         QTRY_COMPARE(history->rowCount(), 1);
         desktop.gone(1, 2);
         QTRY_COMPARE(history->rowCount(), 0);
+    }
+
+    // The PC's clock may be set back: what came before that bears a later time
+    // than what comes now. The list once open, only the new ones count, and one
+    // whose popup is over stays among those to be cleared.
+    void theClockMayBeSetBack()
+    {
+        ring();
+        auto *real = source->property("model").value<QAbstractItemModel *>();
+        QVERIFY(real);
+        // (Nothing in QML holds it while another stands there.)
+        QJSEngine::setObjectOwnership(real, QJSEngine::CppOwnership);
+        QStandardItemModel told;
+        const auto roles = real->roleNames();
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const auto tell = [&](uint id, const QDateTime &created, bool expired, int timeout)
+        {
+            auto *item = new QStandardItem;
+            for (const auto &[name, value] : {std::pair{"notificationId", QVariant(id)}, std::pair{"created", QVariant(created)},
+                                              std::pair{"expired", QVariant(expired)}, std::pair{"timeout", QVariant(timeout)}})
+                item->setData(value, roles.key(name, -1));
+            told.appendRow(item);
+        };
+        QVERIFY(roles.key("notificationId", -1) > 0 && roles.key("expired", -1) > 0 && roles.key("timeout", -1) > 0);
+        source->setProperty("model", QVariant::fromValue<QObject *>(&told));
+        const auto real_again = qScopeGuard([&] { source->setProperty("model", QVariant::fromValue<QObject *>(real)); });
+        const auto count = [&](const char *which) { return source->property(which).toInt(); };
+
+        tell(1, now.addSecs(3600), true, 5000);
+        QTRY_COMPARE(count("unread"), 1);
+        QVERIFY(QMetaObject::invokeMethod(source, "markRead"));
+        QTRY_COMPARE(count("unread"), 0);
+        tell(2, now, true, 5000);
+        QTRY_COMPARE(count("unread"), 1);
+        QTRY_COMPARE(count("clearable"), 2);
+        // One with buttons, its time over, and that time ahead again.
+        tell(3, now.addSecs(-60), false, 5000);
+        QTRY_COMPARE(count("unread"), 2);
+        QVERIFY(QMetaObject::invokeMethod(source, "markRead"));
+        told.item(2)->setData(3600000, roles.key("timeout"));
+        QTest::qWait(100);
+        QTRY_COMPARE(count("unread"), 0);
+        QTRY_COMPARE(count("clearable"), 3);
+        // Changed later it is a new one, and its popup is there again.
+        told.item(2)->setData(now, roles.key("updated"));
+        QTRY_COMPARE(count("clearable"), 2);
+        told.item(2)->setData(true, roles.key("expired"));
+        QTRY_COMPARE(count("unread"), 1);
     }
 
     // The buttons stay on one in the list as long as Plasma keeps them, as

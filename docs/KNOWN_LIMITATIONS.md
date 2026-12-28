@@ -988,7 +988,9 @@ Studio's Panels page, where **Bring back** adds the panel again.
 
 A free panel whose desktop widget has disappeared from Plasma keeps its
 settings; once it has been missing for at least half a minute, Arch Dock puts
-it back on the desktop by itself, where it stood.
+it back on the desktop by itself, where it stood. It tries this once for each
+start of Plasma: one lost again, or one Plasma refused, comes back after Plasma
+or Arch Dock is started again.
 Why widgets disappear from a desktop is not always recorded by Plasma; a
 desktop layout change or a removed widget are known causes.
 

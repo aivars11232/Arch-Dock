@@ -77,10 +77,27 @@ Round six, corrected:
   that one had no fixed room before it (a hilt, a look's end), so it could end
   up behind it, or the hidden one came back elsewhere (`planMove`).
 - **The bell's number after the PC's clock was set back** left out what came
-  until the old time was reached again (`BellSource.refresh`).
+  until the old time was reached again (round seven made it right).
 - INSTALL.md and KNOWN_LIMITATIONS.md no longer name what is gone: the stack
   opening, a panel's "Missing" note with its own buttons, the old bounds of
   scale and pitch, and "reduced motion", which is **Turn off all animations** now.
+
+Round seven, corrected:
+
+- **A plasma blade made wider on a bar (Body width)** cut its launcher and power
+  button off at both sides of the bar: they grew with the blade, to twice the
+  icons, and the bar counts only the blade. They stay as large as on the usual
+  one now, and the hilt is as much shorter (`pieceSize`, `withPieces`); at the
+  usual width nothing changed.
+- **An application on a free or Empty panel** stays there when its file goes to
+  another applications folder under the same name (a copy the menu editor made is
+  taken back, a Flatpak instead of a package), and is shown and started from the
+  installed file when its own copy is hidden, as the shared pins are
+  (`DockModel::withUsersCopy`, `shownFile`).
+- **The bell** tells read notifications from new ones by marking them, not by
+  the clock, which may be set back: read ones had come back as unread.
+- KNOWN_LIMITATIONS.md and INSTALL.md say that a lost free panel is put back once
+  for each start of Plasma.
 
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 

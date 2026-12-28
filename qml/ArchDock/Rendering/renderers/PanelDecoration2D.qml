@@ -826,8 +826,8 @@ Item {
                     pressed: root.buttonPressed
                     opened: root.openedPlace ? root.buttonOpened : -1
                     standing: slider.item ? slider.item.standing : null
-                    size: !decorationBaker.buttons ? (root.entry && root.entry.hilt && root.entry.hilt.launcher
-                            ? Number(root.entry.hilt.launcher.size) * decorationBaker.drawnHalfWidth : 0)
+                    size: !decorationBaker.buttons ? DecorationScene.pieceSize(root.entry,
+                            { icon: Number(root.plainPath.icon || 0) / decorationBaker.drawnHalfWidth }) * decorationBaker.drawnHalfWidth
                         : decorationBaker.buttons.pieces.length ? Number(decorationBaker.buttons.pieces[0].size) : 0
                     sizes: decorationBaker.buttons ? decorationBaker.buttons.pieces.map(function(piece) { return Number(piece.size) }) : []
                     room: root.panelWindow ? Qt.rect(root.panelWindow.x, root.panelWindow.y, root.panelWindow.width, root.panelWindow.height)

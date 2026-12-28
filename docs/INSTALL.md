@@ -177,7 +177,7 @@ Arch Dock draws its panels inside Plasma widgets. Two kinds exist:
 
 If Plasma loses a free panel's widget, for example with a desktop layout
 change, Arch Dock puts it back by itself, with its settings at its saved
-position. **Desktop widget** on the panel's **Panels > General** page says
+position, once for each start of Plasma. **Desktop widget** on the panel's **Panels > General** page says
 whether it is on the desktop.
 
 **Remove Panel** in a panel's right-click menu takes it off the desktop. Its

@@ -10702,7 +10702,10 @@ void PanelWindowCapabilityTest::ownEntriesFollowTheInstalledApplications()
         QCOMPARE(told(), 1);
     }
     const auto shown = [&](const QString &panel)
-    { return backend.dockEntriesForPanel(panel, QStringLiteral("empty")).constLast().toMap(); };
+    {
+        const QVariantList entries = backend.dockEntriesForPanel(panel, QStringLiteral("empty"));
+        return entries.value(entries.size() - 1).toMap();
+    };
     QHash<QString, QString> identities;
     for (const QString &panel : panels)
     {
@@ -10727,8 +10730,44 @@ void PanelWindowCapabilityTest::ownEntriesFollowTheInstalledApplications()
         QVERIFY(QFile::remove(editedRan));
     }
 
+    // Installed from another place instead, under the same name, it stays.
+    QVERIFY(QFile::remove(installed));
+    for (const QString &panel : panels)
+    {
+        QCOMPARE(shown(panel).value("displayName").toString(), QStringLiteral("edited"));
+        QCOMPARE(shown(panel).value("appId").toString(), entryId);
+        QCOMPARE(shown(panel).value("stableIdentity").toString(), identities.value(panel));
+    }
+    QCOMPARE(write(shared, "installed", shared.filePath(QStringLiteral("installed-ran"))), installed);
+    // So does one put there by the copy's own address, once that copy is hidden
+    // and once it is gone.
+    QVERIFY(backend.addPanelEntries(edgePanel, {QUrl::fromLocalFile(edited).toString()}));
+    const QString copyId = ArchDock::PanelContent::urlEntryId(QUrl::fromLocalFile(edited).toString());
+    QCOMPARE(shown(edgePanel).value("displayName").toString(), QStringLiteral("edited"));
+    for (const bool gone : {false, true})
+    {
+        QFile copy(edited);
+        if (gone)
+            QVERIFY(copy.remove());
+        else
+        {
+            QVERIFY(copy.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            copy.write("[Desktop Entry]\nHidden=true\n");
+            copy.close();
+        }
+        const QVariantMap entry = shown(edgePanel);
+        QCOMPARE(entry.value("appId").toString(), copyId);
+        QCOMPARE(entry.value("displayName").toString(), QStringLiteral("installed"));
+        QCOMPARE(entry.value("iconName").toString(), QStringLiteral("icon-installed"));
+        QCOMPARE(entry.value("openedUrl").toString(), url);
+        QVERIFY(entry.value("canNewInstance").toBool());
+        QVERIFY(backend.launchDockEntry(edgePanel, copyId, QString{}));
+        const QString ran = shared.filePath(QStringLiteral("installed-ran"));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(ran), 5000);
+        QVERIFY(QFile::remove(ran));
+    }
+
     // Gone from the PC, it goes from the panels too.
-    QVERIFY(QFile::remove(edited));
     QVERIFY(QFile::remove(installed));
     QCOMPARE(told(), 1);
     QVERIFY(backend.dockEntriesForPanel(edgePanel, QStringLiteral("empty")).isEmpty());

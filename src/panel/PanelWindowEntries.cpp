@@ -37,13 +37,19 @@ bool desktopEntryFile(const QFileInfo &info)
     return info.suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) == 0;
 }
 
-// The address a click on one of a panel's own entries opens: an application's
-// is the desktop file it shows, the user's own copy where there is one.
+// The file one of a panel's own entries stands for: an application's is the
+// desktop file it shows, the user's own copy where there is one.
+QString shownFile(const QUrl &url)
+{
+    const QString path = url.toLocalFile();
+    return desktopEntryFile(QFileInfo(path)) ? DockModel::withUsersCopy(path) : path;
+}
+
+// The address a click on it opens.
 QUrl openedUrl(const QString &entryId)
 {
     const QUrl url = QUrl::fromEncoded(entryId.mid(9).toUtf8());
-    return url.isLocalFile() && desktopEntryFile(QFileInfo(url.toLocalFile()))
-        ? QUrl::fromLocalFile(DockModel::withUsersCopy(url.toLocalFile())) : url;
+    return url.isLocalFile() && desktopEntryFile(QFileInfo(url.toLocalFile())) ? QUrl::fromLocalFile(shownFile(url)) : url;
 }
 
 // One panel-specific free entry built from a local URL. A desktop file also
@@ -66,7 +72,7 @@ QVariantMap freeUrlEntry(const QUrl &url,
     {
         // KDE's reader follows the Desktop Entry rules; a generic INI reader
         // splits a name at its commas.
-        const KDesktopFile desktopEntry(DockModel::withUsersCopy(info.absoluteFilePath()));
+        const KDesktopFile desktopEntry(shownFile(url));
         displayName = desktopEntry.readName();
         if (displayName.isEmpty())
             displayName = info.completeBaseName();
@@ -142,7 +148,7 @@ bool PanelWindow::holdsOwnApplication(const ArchDock::PanelDefinition &definitio
         {
             continue;
         }
-        const QFileInfo info(url.toLocalFile());
+        const QFileInfo info(shownFile(url));
         if (desktopEntryFile(info) && ArchDock::NetworkDrives::pathExists(info.filePath()) && info.isFile()
             && KDesktopFile(info.absoluteFilePath()).hasApplicationType())
         {
@@ -186,7 +192,7 @@ QVariantList PanelWindow::freePanelEntries(
             if (ArchDock::PanelContent::isUrlEntryId(entryId))
             {
                 const QUrl url = QUrl::fromEncoded(entryId.mid(9).toUtf8());
-                if (!url.isLocalFile() || !ArchDock::NetworkDrives::pathExists(url.toLocalFile()))
+                if (!url.isLocalFile() || !ArchDock::NetworkDrives::pathExists(shownFile(url)))
                 {
                     continue;
                 }
