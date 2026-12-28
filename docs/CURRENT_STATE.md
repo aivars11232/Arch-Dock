@@ -105,7 +105,7 @@ KNOWN_LIMITATIONS.md.
 
 ## Bug scan before 0.1.1-60 — 2026-12-28 (after 0.1.1-59)
 
-Fourteen rounds of reading, each finding checked by a second reader, corrected and
+Fifteen rounds of reading, each finding checked by a second reader, corrected and
 given a test. The first five are in the sections above; what the later ones
 changed that is good to know:
 
@@ -169,9 +169,9 @@ changed that is good to know:
   the built-in ones back, switched off (`PanelRegistry::refillEmptyList`): an
   apply needs panels to go back to.
 - **A flat folder shape in a corner of the screen** is searched for a second time
-  where nothing fits: only the children at rest count then, and it may turn up
-  to 165 degrees either way (`folderShapePlanned`, `restOnly`). A shape that
-  fits is where it was.
+  where nothing fits: only the children at rest count then, it may turn up to
+  165 degrees either way, and a wide fan opens narrower (`folderShapePlanned`,
+  `restOnly`, `widest`). A shape that fits is where it was.
 - **`as` is a word of its own in Qt's JavaScript** (`x as Type`), also at the
   start of a line: a test helper of that name was never called. Not to be used
   as a name.

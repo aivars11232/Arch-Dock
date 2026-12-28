@@ -3263,6 +3263,8 @@ function folderShapePlanned(shape, options) {
     // Only the children at rest need room on the screen, not the places past
     // an open path's ends where they fade.
     let restOnly = false;
+    // A fan is at most this wide, in degrees.
+    let widest = 160;
     // Some of the children at `points`, enough to tell whether they leave the
     // screen on the way out.
     function someOf(points) {
@@ -3348,7 +3350,7 @@ function folderShapePlanned(shape, options) {
         const result = { shape: kind, direction: direction, closed: false, start: "centre",
                          pitch: curvePitch, capacity: 0, outline: null, standsOnPath: standsOnPath };
         if (kind === "fan") {
-            const opening = clamp(finite(value.fanOpening, 90), 40, 160) * Math.PI / 180;
+            const opening = Math.min(widest, clamp(finite(value.fanOpening, 90), 40, 160)) * Math.PI / 180;
             const apex = fromEdge ? { x: folder.x, y: folder.y }
                 : along(folder, direction, squareReach(size, direction) + 6);
             const smallest = fanAtSmallest(opening, count, named, curvePitch, size, fewer);
@@ -3434,9 +3436,15 @@ function folderShapePlanned(shape, options) {
                 }, false) : 0;
                 const apexAt = along(apex, direction, out);
                 result.out = out;
-                while (radius < largest && (!allClear(arcSamples(apexAt, direction, radius, opening, 32))
-                                            || !roomy(apexAt, radius)))
+                while (radius < largest) {
+                    const around = arcSamples(apexAt, direction, radius, opening, 32);
+                    // Off the screen, a wider one is only farther off it.
+                    if (restOnly && !placesOnScreen(around))
+                        return { hidden: true };
+                    if (allClear(around) && roomy(apexAt, radius))
+                        break;
                     radius += 4;
+                }
                 const arc = arcSamples(apexAt, direction, radius, opening, 48);
                 result.samples = arc;
                 // The sector's two straight edges are only the faint fill's border;
@@ -3463,9 +3471,14 @@ function folderShapePlanned(shape, options) {
             }, false) : 0;
             const centreAt = along(folder, direction, out);
             result.out = out;
-            while (radius < largest && (!allClear(arcSamples(centreAt, direction, radius, span, 32))
-                                        || !roomy(centreAt, radius)))
+            while (radius < largest) {
+                const around = arcSamples(centreAt, direction, radius, span, 32);
+                if (restOnly && !placesOnScreen(around))
+                    return { hidden: true };
+                if (allClear(around) && roomy(centreAt, radius))
+                    break;
                 radius += 4;
+            }
             result.samples = arcSamples(centreAt, direction, radius, span, 48);
             result.centre = centreAt;
             result.radius = radius;
@@ -3976,10 +3989,14 @@ function folderShapePlanned(shape, options) {
         const rectangles = cells.map(heldByScreen);
         const outline = result.outline ? result.outline.points.map(seen) : [];
         const loops = result.outline ? (result.outline.loops || []).map(function(loop) { return loop.map(seen); }) : [];
-        for (const point of outline.concat(...loops))
-            if (point)
-                rectangles.push({ x: point.x - outlineMargin, y: point.y - outlineMargin,
-                                  width: 2 * outlineMargin, height: 2 * outlineMargin });
+        // A fan's tip stands at the panel whichever way it opens, and only its
+        // faint fill reaches there.
+        const tip = restOnly && result.outline ? finite(result.outline.strokeFrom, 0) : 0;
+        const lined = outline.concat(...loops).map(function(point) {
+            return point && { x: point.x - outlineMargin, y: point.y - outlineMargin,
+                              width: 2 * outlineMargin, height: 2 * outlineMargin };
+        });
+        rectangles.push(...lined.slice(tip).filter(Boolean));
         // A shape that reaches out of sight cannot be drawn.
         result.hidden = rectangles.some(function(rectangle) { return rectangle === null; })
             || outline.concat(...loops).some(function(point) { return point === null; });
@@ -3988,8 +4005,9 @@ function folderShapePlanned(shape, options) {
         const folderRoom = folderSeen ? { x: folderSeen.x - size * folderSeen.scale / 2,
                                           y: folderSeen.y - size * folderSeen.scale / 2,
                                           width: size * folderSeen.scale, height: size * folderSeen.scale } : null;
-        result.reach = unitedBounds(rectangles.concat(folderRoom).filter(Boolean));
-        result.bounds = unitedBounds(rectangles.concat(cells, passing.map(cell), folderRoom).filter(Boolean));
+        const atTip = lined.slice(0, tip);
+        result.reach = unitedBounds(rectangles.concat(atTip, folderRoom).filter(Boolean));
+        result.bounds = unitedBounds(rectangles.concat(cells, passing.map(cell), atTip, folderRoom).filter(Boolean));
         if (project && !result.hidden) {
             result.projected = true;
             result.samples = result.samples.map(seen);
@@ -4164,8 +4182,17 @@ function folderShapePlanned(shape, options) {
         // side and the other way.
         restOnly = true;
         turns = turns.concat([105, -105, 120, -120, 135, -135, 150, -150, 165, -165]);
-        const resting = firstFitting(false);
-        return resting && resting.overflow <= 0.5 ? resting : found;
+        const opened = clamp(finite(value.fanOpening, 90), 40, 160);
+        for (const opening of [160, 90, 60, 40]) {
+            // A fan too wide for the corner opens narrower.
+            if (opening < 160 && (kind !== "fan" || opening >= opened))
+                continue;
+            widest = opening;
+            const resting = firstFitting(false);
+            if (resting && resting.overflow <= 0.5)
+                return resting;
+        }
+        return found;
     }
     if (!haste)
         return found;

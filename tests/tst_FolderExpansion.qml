@@ -2603,11 +2603,15 @@ TestCase {
         verify(flipped.bounds.x >= 1920 - 160 - 0.5 && flipped.bounds.y >= 1080 - 200 - 0.5)
     }
     function test_aFanInACornerOfTheScreenShowsItsChildren_data() {
-        return [
-            { tag: "bottom left", x: 175, y: 905 }, { tag: "bottom right", x: 1745, y: 905 },
-            { tag: "top left", x: 175, y: 175 }, { tag: "top right", x: 1745, y: 175 },
-            { tag: "bottom edge", x: 960, y: 905 }
-        ]
+        const rows = []
+        for (const place of [["bottom left", 175, 905], ["bottom right", 1745, 905], ["top left", 175, 175],
+                             ["top right", 1745, 175], ["bottom edge", 960, 905]])
+            for (const opening of [90, 120, 160])
+                rows.push({ tag: place[0] + "/" + opening, x: place[1], y: place[2], opening: opening })
+        // On a 3D panel it opens from the platform's rim, 40 pixels past the
+        // icon here and right at the edges of the screen.
+        rows.push({ tag: "3D/bottom left", x: 215, y: 865, opening: 90, rim: 40 })
+        return rows
     }
     function test_aFanInACornerOfTheScreenShowsItsChildren(data) {
         // A flat ring of eight icons there, and each of them a folder: some
@@ -2618,11 +2622,14 @@ TestCase {
             icons.push({ x: data.x + 145 * Math.cos(index * Math.PI / 4),
                          y: data.y + 145 * Math.sin(index * Math.PI / 4) })
         for (let folder = 0; folder < 8; ++folder) {
-            const shape = LayoutEngine.folderShape("fan", { folder: icons[folder],
-                outward: { x: Math.cos(folder * Math.PI / 4), y: Math.sin(folder * Math.PI / 4) },
-                iconSize: 52, cellWidth: 108, cellHeight: 92, gap: 6, count: 6, fanOpening: 90,
-                ringSize: "small", panelRadius: 145, obstacleSize: 52, outlineMargin: 6,
-                obstacles: icons.filter(function(icon, index) { return index !== folder }),
+            const out = { x: Math.cos(folder * Math.PI / 4), y: Math.sin(folder * Math.PI / 4) }
+            const rim = data.rim || 0
+            const shape = LayoutEngine.folderShape("fan", {
+                folder: { x: icons[folder].x + rim * out.x, y: icons[folder].y + rim * out.y },
+                fromEdge: rim > 0, outward: out,
+                iconSize: 52, cellWidth: 108, cellHeight: 92, gap: 6, count: 6, fanOpening: data.opening,
+                ringSize: "small", panelRadius: 145, obstacleSize: 52, outlineMargin: 22,
+                obstacles: icons.filter(function(icon, index) { return rim > 0 || index !== folder }),
                 screen: { x: 12, y: 12, width: 1896, height: 1056 } })
             const shown = layoutOf(shape, 6).entries.filter(function(entry) { return entry.onTrack })
             verify(shown.length >= 2, "folder " + folder + " shows " + shown.length)
