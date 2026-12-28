@@ -1252,6 +1252,7 @@ var decorations = [
         colours: {body: "#ff3030", edge: "#ff6060", light: "#ffc0c0", accent: "#ff2a2a"}
       } },
     { id: "plasma-arc", name: "Plasma Arc", family: "energy",
+      lightsAsDrawn: true,
       room: [1.3, 1.3],
       animation: [{kind: "crackle", period: 0.11}, {kind: "flicker", period: 0.07, amount: 0.35}],
       contour: {
@@ -1259,18 +1260,19 @@ var decorations = [
         inner: {base: 0.9},
         ends: {kind: "pill"},
         body: {fill: "none"},
-        layers: [{side: "middle", width: 1.8, fill: "#3b7bff", opacity: 0.16, feather: 0.6}],
+        layers: [{side: "middle", width: 1.6, fill: "#3b7bff", opacity: 0.12, feather: 0.6}],
         parts: [
             {kind: "box", at: "both", s: -0.45, on: "inner", t: -0.2, w: 0.36, h: 1.35, material: {id: "black-metal"}, stroke: "#00000099", z: "front"},
             {kind: "ellipse", at: "both", s: -0.45, w: 1.6, h: 1.6, material: {id: "brushed-platinum"}, stroke: "#00000088", shade: "dome", z: "front"}
         ],
         lines: [
-            {kind: "lightning", bolts: 4, amp: 0.75, detail: 7, forks: 3, width: 0.11, colour: "#e8f0ff", margin: 0.2, keep: 1.25},
-            {kind: "lightning", bolts: 2, amp: 0.9, detail: 6, forks: 1, width: 0.2, colour: "#7aa8ff80", margin: 0.2, keep: 1.25, seed: 61}
+            {kind: "lightning", bolts: 3, weave: 2.4, amp: 0.55, rough: 0.2, detail: 5, width: 0.16, colour: "#5b93ff", margin: 0.2, seed: 61, halo: 0.3},
+            {kind: "lightning", bolts: 5, weave: 1.9, amp: 0.62, rough: 0.2, detail: 5, width: 0.075, colour: "#dfeaff", margin: 0.2, halo: 0.3}
         ],
         colours: {body: "#3b7bff", edge: "#00000000", light: "#dbe8ff", accent: "#3b7bff"}
       } },
     { id: "force-field", name: "Force Field", family: "energy",
+      lightsAsDrawn: true,
       animation: [{kind: "pulse", period: 2.2, amount: 0.3}],
       contour: {
         outer: {features: [{kind: "wave", anchor: "middle", length: 34, depth: 0.2}]},

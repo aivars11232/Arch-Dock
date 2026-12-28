@@ -833,6 +833,9 @@ function scene(decoration, path, halfWidth, slots, options) {
     const segmentColours = (decoration.contour.segments || {}).colours || []
     // The body: a round one is a cylinder across, chrome a polished one, any
     // other a bevelled slab; a soft one (a nebula) fades at its edges.
+    // A net of light needs its pane to stand in a 3D scene: its lines alone
+    // are too thin for a solid.
+    const pane = settings.solids === true && (decoration.contour.lines || []).some(function(line) { return line.kind === "hexgrid" })
     if (body.fill !== "none")
         d.shapes.forEach(function(s, index) {
             const albedo = albedoOf(decoration.material, s.colour,
@@ -853,7 +856,7 @@ function scene(decoration, path, halfWidth, slots, options) {
                             rough: body.round === "chrome" && surface.metal > 0.5 ? Math.min(surface.rough, 0.16) : surface.rough,
                             coat: body.coat !== null && body.coat !== undefined ? body.coat
                                 : body.round === "chrome" || albedo.strip || surface.coat ? 1 : 0,
-                            opacity: body.opacity === undefined ? 1 : body.opacity, feather: (body.feather || 0) * hw,
+                            opacity: pane || body.opacity === undefined ? 1 : body.opacity, feather: (body.feather || 0) * hw,
                             glow: body.glow ? paint(body.glow).c : null })
             if (body.gleam !== undefined && body.gleam !== 1) elements[elements.length - 1].gleam = body.gleam
             if (limbs.length && index === d.shapes.length - 1) {
@@ -1234,7 +1237,7 @@ function scene(decoration, path, halfWidth, slots, options) {
         } else {
             const glows = !(l.kind === "ticks" || l.kind === "dotgrid" || (l.kind === "widgets" && !l.glow))
             elements.push(Object.assign({}, stroke, { profile: "flat", height: 0, metal: 0, rough: 0.4, emissive: 0.9,
-                glow: glows ? p.c : null, group: lightGroup(l.kind, index, blinking) }))
+                glow: glows ? p.c : null, glowGain: l.halo, group: lightGroup(l.kind, index, blinking) }))
         }
     }
     for (const layer of d.layers) if (layer.z === "over") elements.push(layerElement(layer))
@@ -1332,6 +1335,9 @@ function scene(decoration, path, halfWidth, slots, options) {
                 e.emissive = 0
                 e.coat = 0
             }
+        // Lines of nearly white light, one over another: no brighter in a 3D
+        // scene than on a flat panel, or they burn white.
+        if (decoration.lightsAsDrawn === true) result.lightsAsDrawn = true
         // A soft body (one that fades at its edges, a nebula's) has no
         // straight wall round it: its edge is rounded.
         result.roundEdges = (body.feather || 0) > 0

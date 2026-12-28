@@ -1430,7 +1430,8 @@ private:
                                  QStringLiteral("sizes"), QStringLiteral("span"), QStringLiteral("spread"),
                                  QStringLiteral("square"), QStringLiteral("strands"), QStringLiteral("tip"),
                                  QStringLiteral("cap"), QStringLiteral("plain"), QStringLiteral("under"),
-                                 QStringLiteral("points")}, at);
+                                 QStringLiteral("points"), QStringLiteral("weave"), QStringLiteral("rough"),
+                                 QStringLiteral("halo")}, at);
             oneOf(line, QStringLiteral("kind"), at, {QStringLiteral("loop"), QStringLiteral("middle"),
                   QStringLiteral("edge"), QStringLiteral("brackets"), QStringLiteral("spiral"), QStringLiteral("wave"),
                   QStringLiteral("dots"), QStringLiteral("stars"), QStringLiteral("slats"), QStringLiteral("ends"),
@@ -1469,6 +1470,9 @@ private:
             bounded(line, QStringLiteral("metal"), at, 0, 1);
             bounded(line, QStringLiteral("dim"), at, 0, 1);
             bounded(line, QStringLiteral("lit"), at, 0, 1);
+            bounded(line, QStringLiteral("halo"), at, 0, 1);
+            bounded(line, QStringLiteral("rough"), at, 0, 1);
+            bounded(line, QStringLiteral("weave"), at, 0.5, 40);
             bounded(line, QStringLiteral("gleam"), at, 0.5, 3);
             // A line's size is one size, or its parts' least and largest.
             if (line.value(QStringLiteral("size")).isArray()) numbers(line, QStringLiteral("size"), at, 2, 2, 0, 20);

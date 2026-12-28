@@ -2220,6 +2220,9 @@ namespace
 
 float toneMap(float v) { return clamp01(v / (1 + 0.12f * v)); }
 
+// A picture's value as linear light, as the 3D scene's shaders turn a colour.
+float linearLight(float v) { return v * (v * (v * 0.305306011f + 0.682171111f) + 0.012522878f); }
+
 // The base: a field's surfaces lit, over the shadow they cast, with the light
 // that is in no group (`held`), and the veil over them where `shine` is one.
 // The shadow is gone before the edge of the `window` they are seen through,
@@ -2742,8 +2745,9 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
         return surface;
     }
     // A solid stands on a smooth outline where the flat pictures have a fine
-    // row of notches.
-    smoothNotches(field, std::max(1.5f, 0.07f * field.hw));
+    // row of notches. (Between lines of light there are none to close.)
+    const bool asDrawn = scene.value(QLatin1String("lightsAsDrawn")).toBool();
+    if (!asDrawn) smoothNotches(field, std::max(1.5f, 0.07f * field.hw));
     const int W = field.W, H = field.H;
     const float hw = field.hw;
     const std::size_t n = std::size_t(W) * H;
@@ -2795,7 +2799,8 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
     }
     // Each group's own light, as bright as the flat lighting has it before
     // it is held to what a picture can show (a 3D scene's bloom spreads what
-    // is brighter), and a share of the glow its lights give round them.
+    // is brighter), and a share of the glow its lights give round them; or
+    // just as the flat picture shows it, in the scene's linear light.
     for (auto g = field.groups.cbegin(); g != field.groups.cend(); ++g)
     {
         if (g->right < 0) continue;
@@ -2813,7 +2818,13 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
             for (int x = rect.left(); x <= rect.right(); ++x)
                 for (int k = 0; k < 3; ++k)
                 {
-                    const float v = (g->held.at(x, y, k) + g->spill.at(x, y, k) + g->glow.at(x, y, k) * 0.35f) * (1 - field.INK.at(x, y, k));
+                    float v = (g->held.at(x, y, k) + g->spill.at(x, y, k) + g->glow.at(x, y, k) * 0.35f) * (1 - field.INK.at(x, y, k));
+                    if (asDrawn)
+                    {
+                        // (A half-covered pixel keeps its share.)
+                        const float cover = std::max(field.A.at(x, y), 1e-3f);
+                        v = linearLight(toneMap(g->held.at(x, y, k) * (1 - field.INK.at(x, y, k)) / cover)) * cover;
+                    }
                     row[std::size_t(x - rect.left()) * 4 + std::size_t(k)] = v;
                     if (v > 0.002f) lit = true;
                 }

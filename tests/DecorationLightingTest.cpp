@@ -26,6 +26,7 @@
 #include <cmath>
 #include <optional>
 #include <thread>
+#include <utility>
 
 using namespace ArchDock;
 
@@ -82,6 +83,25 @@ QJsonObject glowingDot(QPointF centre, const QString &group, qreal lit = 1)
                        {QStringLiteral("group"), group}, {QStringLiteral("emissive"), 0.9}, {QStringLiteral("lit"), lit},
                        {QStringLiteral("glow"), QStringLiteral("#ffffff")},
                        {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#ffffff")}}}};
+}
+
+// A look on a ring of radius 150 round (0, 0), its band 30 either way, as a 3D
+// panel has it: its scene, and the solid's surface maps.
+std::pair<QJsonObject, DecorationSurface> solidRing(const QString &look)
+{
+    DecorationScripts own;
+    QString error;
+    const QJSValue job = own.module(QStringLiteral(ARCHDOCK_DECORATION_SCRIPTS) + QStringLiteral("/DecorationJob.js"), &error);
+    DecorationSurface failed;
+    failed.error = error;
+    if (job.isUndefined()) return {{}, failed};
+    QJsonArray points;
+    for (int k = 0; k < 120; ++k)
+        points.append(QJsonObject{{"x", 150 * std::cos(k * M_PI / 60)}, {"y", 150 * std::sin(k * M_PI / 60)}});
+    const QString text = QString::fromUtf8(QJsonDocument(QJsonObject{{"decoration", look}, {"halfWidth", 30}, {"relief", true},
+        {"path", QJsonObject{{"points", points}, {"closed", true}}}}).toJson(QJsonDocument::Compact));
+    const QJsonObject scene = QJsonDocument::fromJson(job.property("sceneText").call({text, -1.0, 30.0}).toString().toUtf8()).object();
+    return {scene, decorationSurface(scene, materials(), 2)};
 }
 
 } // namespace
@@ -1229,6 +1249,100 @@ private slots:
         const auto *light = reinterpret_cast<const qfloat16 *>(star.data.constData());
         const std::size_t core = (std::size_t(60 - star.rect.top()) * star.rect.width() + (100 - star.rect.left())) * 4;
         QVERIFY(float(light[core]) > 1.0f);
+    }
+
+    // Looks of nearly white light, one line over another, are no brighter in
+    // a 3D scene than on a flat panel: there they burnt white, colour and
+    // all.
+    void linesOfLightAreAsTheFlatPictureShowsThem_data()
+    {
+        QTest::addColumn<QString>("look");
+        QTest::newRow("plasma-arc") << "plasma-arc";
+        QTest::newRow("force-field") << "force-field";
+    }
+    void linesOfLightAreAsTheFlatPictureShowsThem()
+    {
+        QFETCH(QString, look);
+        const auto [scene, surface] = solidRing(look);
+        QVERIFY2(surface.error.isEmpty(), qPrintable(surface.error));
+        QVERIFY(!surface.lights.isEmpty());
+        float brightest = 0, reddest = 0, redder = 0;
+        for (const DecorationSurface::Light &light : surface.lights)
+        {
+            const auto *v = reinterpret_cast<const qfloat16 *>(light.data.constData());
+            for (qsizetype k = 0; k < qsizetype(light.rect.width()) * light.rect.height(); ++k)
+            {
+                const float red = v[k * 4], green = v[k * 4 + 1], blue = v[k * 4 + 2];
+                brightest = std::max({brightest, red, green, blue});
+                reddest = std::max(reddest, red);
+                redder = std::max(redder, red - blue);
+            }
+        }
+        const QString told = QStringLiteral("brightest %1, red at most %2, over blue by %3").arg(brightest).arg(reddest).arg(redder);
+        QVERIFY2(brightest > 0.5f && brightest < 0.8f, qPrintable(told));
+        QVERIFY2(reddest < 0.65f && redder < 0.01f, qPrintable(told));
+    }
+
+    // The force field's net is seen in a 3D scene as on a flat panel: its
+    // pane whole, every side of a cell a line of light on it, the cells
+    // between them dark. (Only dots were left of it, where its lines cross.)
+    void aNetOfLightKeepsItsLines()
+    {
+        const auto [scene, surface] = solidRing(QStringLiteral("force-field"));
+        QVERIFY2(surface.error.isEmpty(), qPrintable(surface.error));
+        const auto near = [&, &surface = surface](QPointF at, const auto &value) {
+            // The most of the 3 x 3 pixels there.
+            float most = 0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    most = std::max(most, value(QPoint(qRound((at.x() - surface.bounds.x()) * surface.scale - 0.5) + dx,
+                                                       qRound((at.y() - surface.bounds.y()) * surface.scale - 0.5) + dy)));
+            return most;
+        };
+        const auto cover = [&surface = surface](QPoint at) {
+            return QRect(QPoint(), surface.size).contains(at) ? surface.cover[std::size_t(at.y()) * surface.size.width() + at.x()] : 0.0f;
+        };
+        const auto lit = [&surface = surface](int channel) {
+            return [&surface, channel](QPoint at) {
+                float most = 0;
+                for (const DecorationSurface::Light &light : surface.lights)
+                    if (light.rect.contains(at))
+                        most = std::max(most, float(reinterpret_cast<const qfloat16 *>(light.data.constData())
+                            [(qsizetype(at.y() - light.rect.top()) * light.rect.width() + at.x() - light.rect.left()) * 4 + channel]));
+                return most;
+            };
+        };
+        int sides = 0, cells = 0, lost = 0, dark = 0, white = 0, filled = 0;
+        const auto within = [](QPointF p) { return std::abs(std::hypot(p.x(), p.y()) - 150) < 0.7 * 30; };
+        for (const QJsonValue &value : scene.value("elements").toArray())
+        {
+            const QJsonObject element = value.toObject();
+            if (element.value("kind").toString() != QLatin1String("hexgrid")) continue;
+            const QJsonArray corners = element.value("points").toArray();
+            QVERIFY(corners.size() >= 6);
+            const auto corner = [&](int k) {
+                const QJsonArray p = corners.at(k % 6).toArray();
+                return QPointF(p.at(0).toDouble(), p.at(1).toDouble());
+            };
+            QPointF middle;
+            for (int k = 0; k < 6; ++k)
+            {
+                middle += corner(k) / 6;
+                const QPointF side = (corner(k) + corner(k + 1)) / 2;
+                if (!within(side)) continue;
+                ++sides;
+                if (near(side, cover) < 0.5f) ++lost;
+                if (near(side, lit(2)) < 0.4f) ++dark;
+                if (near(side, lit(0)) > 0.35f) ++white;
+            }
+            if (!within(middle)) continue;
+            ++cells;
+            if (near(middle, cover) < 0.5f || near(middle, lit(2)) > 0.05f) ++filled;
+        }
+        QVERIFY2(sides > 200 && cells > 60, qPrintable(QStringLiteral("%1 sides, %2 cells").arg(sides).arg(cells)));
+        QVERIFY2(lost == 0 && dark == 0 && white == 0 && filled == 0,
+                 qPrintable(QStringLiteral("of %1 sides %2 without a solid, %3 dark, %4 burnt white; of %5 cells %6 without the pane or lit")
+                                .arg(sides).arg(lost).arg(dark).arg(white).arg(cells).arg(filled)));
     }
 
     // Plasma is a round column with whole steps of its threads' bends round

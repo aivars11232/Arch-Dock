@@ -1,5 +1,25 @@
 # Arch Dock current state
 
+## Plasma Arc and Force Field — 2026-12-28 (after 0.1.1-60)
+
+- **Plasma Arc is one even cord of arcs.** Its bolts each ran from end to end
+  on their own, with forks: thick on one side of a ring, thin on the other,
+  and a seam where they ended. They are woven now (`weave` on a "lightning"
+  line, `ContourFrames.js`): they share the band's width among them, change
+  places every so many half-widths, run into themselves round a closed panel
+  and spring from the domes on an open one. Its glow is about a third of what it
+  was (`halo`, how much of its glow a line of light spreads).
+- **In 3D the two looks show their colours.** A light's map there holds what is
+  over 1, for the bloom, and lines of nearly white light over one another came to
+  three times what a picture can show: more than half of either look was plain
+  white. A look with `lightsAsDrawn` keeps the light its flat picture has
+  (`decorationSurface`); only these two have it, and their stands with them.
+- **Force Field's honeycomb is whole in 3D.** Only dots of it were left: its pane
+  is see-through and so made no solid, and its thin lines were smoothed away as
+  notches of an edge. Its pane is solid in a 3D scene (`DecorationScene.scene`),
+  and that smoothing is left out for such a look. Round a closed panel the net
+  has a whole number of cells, so it has no seam there, flat or in 3D.
+
 ## Arch Dock's movement is switched in Panel Studio — 2026-12-28 (after 0.1.1-60)
 
 - **"Turn off all animations"** heads Panels > Animations. It is the global

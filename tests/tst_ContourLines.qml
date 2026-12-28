@@ -778,4 +778,73 @@ TestCase {
             else fuzzyCompare(reach(own, "max"), reach(free, "max"), 0.4 * half, "as before at its other end")
         }
     }
+
+    // A closed ring's path, and how far round it a point lies (0 to 1).
+    function ringPath(radius) {
+        const points = []
+        for (let k = 0; k < 180; ++k) points.push({ x: radius * Math.sin(k * Math.PI / 90), y: -radius * Math.cos(k * Math.PI / 90) })
+        return { points: points, closed: true }
+    }
+    function round(p) { return (Math.atan2(p.x, -p.y) / (2 * Math.PI) + 1) % 1 }
+
+    // The arcs of one cord have it even all round a ring: in every part of
+    // it as much of them, spread as wide, and no place where they end.
+    function test_arcsAreEvenAllRound() {
+        const radius = 300, parts = 24
+        const made = ContourFrames.flatDecoration(DecorationCatalogue.decoration("plasma-arc").contour, ringPath(radius), half, [], { step: 2 })
+        const arcs = made.lines.filter(function(line) { return line.kind === "lightning" })
+        verify(arcs.length >= 5, arcs.length + " arcs")
+        const long = [], out = [], into = []
+        for (let k = 0; k < parts; ++k) { long.push(0); out.push(-Infinity); into.push(Infinity) }
+        for (const arc of arcs) {
+            verify(arc.closed, "an arc ends on a ring")
+            for (let k = 0; k < arc.points.length; ++k) {
+                const p = arc.points[k], q = arc.points[(k + 1) % arc.points.length]
+                const step = Math.hypot(q.x - p.x, q.y - p.y), part = Math.floor(round(p) * parts) % parts
+                verify(step < half, "an arc jumps " + step.toFixed(1) + " at " + round(p).toFixed(2))
+                long[part] += step
+                out[part] = Math.max(out[part], Math.hypot(p.x, p.y) - radius)
+                into[part] = Math.min(into[part], Math.hypot(p.x, p.y) - radius)
+            }
+        }
+        const usual = long.reduce(function(sum, one) { return sum + one }, 0) / parts
+        for (let k = 0; k < parts; ++k) {
+            const told = "part " + k + ": " + (long[k] / usual).toFixed(2) + " of the usual, " + into[k].toFixed(1) + " to " + out[k].toFixed(1)
+            verify(long[k] > 0.85 * usual && long[k] < 1.15 * usual, told)
+            verify(out[k] > 0.35 * half && out[k] < 0.85 * half && into[k] < -0.35 * half && into[k] > -0.85 * half, told)
+        }
+    }
+
+    // On a bar they spring from one point inside each end's dome, and none
+    // of them leaves the band.
+    function test_arcsSpringFromTheDomes() {
+        const made = laid("plasma-arc")
+        const arcs = made.lines.filter(function(line) { return line.kind === "lightning" })
+        verify(arcs.length >= 5, arcs.length + " arcs")
+        const domes = made.parts.filter(function(part) { return part.kind === "ellipse" })
+        compare(domes.length, 2)
+        for (const arc of arcs) {
+            verify(!arc.closed)
+            const first = arc.points[0], last = arc.points[arc.points.length - 1]
+            compare([first.x, first.y], [arcs[0].points[0].x, arcs[0].points[0].y])
+            compare([last.x, last.y], [arcs[0].points[arcs[0].points.length - 1].x, arcs[0].points[arcs[0].points.length - 1].y])
+            for (const p of arc.points) verify(Math.abs(p.y) < 0.85 * half, "an arc at " + p.x.toFixed(0) + ", " + p.y.toFixed(1))
+        }
+    }
+
+    // A net of hexagons round a closed band meets itself: every side of a
+    // whole cell in the band's middle has another cell on it.
+    function test_aNetHasNoSeam() {
+        const radius = 300
+        for (const size of [radius, 287, 311]) {
+            const made = ContourFrames.flatDecoration(DecorationCatalogue.decoration("force-field").contour, ringPath(size), half, [], { step: 2 })
+            const middles = made.lines.filter(function(line) { return line.kind === "hexgrid" }).map(function(cell) {
+                const sum = cell.points.slice(0, 6).reduce(function(s, p) { return [s[0] + p.x / 6, s[1] + p.y / 6] }, [0, 0])
+                return { x: sum[0], y: sum[1] }
+            }).filter(function(p) { return Math.abs(Math.hypot(p.x, p.y) - size) < 1 }).map(round).sort(function(a, b) { return a - b })
+            verify(middles.length > 20, middles.length + " cells in the middle row")
+            const gaps = middles.map(function(at, k) { return (middles[(k + 1) % middles.length] - at + 1) % 1 * middles.length })
+            for (const gap of gaps) verify(Math.abs(gap - 1) < 0.02, size + ": cells " + gap.toFixed(2) + " of the usual apart")
+        }
+    }
 }

@@ -85,7 +85,10 @@
 //           `avoid` keeps a line that far (half-widths) from each icon's
 //           place, `under` draws it only that far either way of each place,
 //           as the icon's stand; `engrave` cuts a line into the surface
-//           instead of drawing it on
+//           instead of drawing it on; "lightning" with a `weave` is one
+//           even cord: its bolts change places every so many half-widths,
+//           `rough` (0 to 1) how jagged they are between; `halo` (0 to 1)
+//           how much of its glow a line of light spreads round it
 //   launcher: { at, where, on, s, t, size } a seat for the panel's
 //             application launcher (a start button): where on the
 //             decoration it is pinned instead of standing in the row
@@ -1788,7 +1791,7 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
             } else if (line.kind === "lightning") {
                 // Electric arcs from one end of the band to the other:
                 // midpoint displacement, each bolt its own seed, with a few
-                // short forks.
+                // short forks; or, woven, all of them in one even cord.
                 const bolts = Math.max(1, Math.round(finite(line.bolts, 3)))
                 const amp = finite(line.amp, 0.55)
                 const levels = Math.max(2, Math.min(9, Math.round(finite(line.detail, 7))))
@@ -1816,7 +1819,35 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     }
                     return points
                 }
-                for (let b = 0; b < bolts; ++b) {
+                // Woven, the bolts share the band's width out among them and
+                // change places every `weave` half-widths: the cord is as wide
+                // and as dense everywhere, springs from one point at the ends
+                // of an open band and runs into itself round a closed one.
+                const strides = line.weave > 0 ? Math.max(2, Math.round((to - from) / halfWidth / line.weave)) : 0
+                const lanes = []
+                for (let k = 0; k <= strides && strides > 0; ++k) {
+                    const order = [], places = []
+                    for (let b = 0; b < bolts; ++b) order.push({ bolt: b, at: hash(k * 31 + b, seed + 3) })
+                    order.sort(function(p, q) { return p.at - q.at })
+                    order.forEach(function(one, place) {
+                        const swerve = 0.5 * (hash(k * 17 + one.bolt, seed + 4) - 0.5)
+                        places[one.bolt] = run.open && (k === 0 || k === strides) ? offset
+                            : offset + amp * (2 * (place + 0.5 + swerve) / bolts - 1)
+                    })
+                    lanes.push(k === strides && !run.open ? lanes[0] : places)
+                }
+                for (let b = 0; b < bolts && strides > 0; ++b) {
+                    const at = function(k) {
+                        const s = from + (to - from) * k / strides
+                        return [s, limit(s, lanes[k][b])]
+                    }
+                    let points = [at(0)]
+                    for (let k = 0; k < strides; ++k)
+                        points = points.concat(bolt(at(k), at(k + 1), finite(line.rough, 0.2), b * 97 + k + 1).slice(1))
+                    if (!run.open) points.pop()
+                    result.push({ kind: line.kind, closed: !run.open, points: points, width: width, colour: colour, cap: "round" })
+                }
+                for (let b = 0; b < bolts && strides === 0; ++b) {
                     const main = bolt([from, offset], [to, offset], amp, b + 1)
                     result.push({ kind: line.kind, closed: false, points: main, width: width * (b === 0 ? 1 : 0.65), colour: colour, cap: "round" })
                     const forks = Math.max(0, Math.round(finite(line.forks, 2)))
@@ -2294,14 +2325,20 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                 let reachAcross = 0
                 for (const s of runSamples(run, step * 4)) { const e = edge(s); reachAcross = Math.max(reachAcross, e.outer, e.inner) }
                 const rows = Math.ceil(reachAcross / dy) + 1
+                // Round a closed band a whole number of them, a little wider or
+                // narrower for it, so the net has no seam where it meets itself.
+                const round = run.open ? 0 : Math.max(3, Math.round((run.to - run.from) / dx))
+                const pitch = round ? (run.to - run.from) / round : dx, wide = pitch / dx
                 for (let row = -rows; row <= rows; ++row) {
                     const ct = row * dy
-                    const shift = (Math.abs(row) % 2) * dx / 2
-                    for (let cs = run.from - dx + shift; cs <= run.to + dx; cs += dx) {
+                    const shift = (Math.abs(row) % 2) * pitch / 2
+                    const count = round || Math.floor((run.to + dx - (run.from - dx + shift)) / dx + 1e-9) + 1
+                    for (let at = 0; at < count; ++at) {
+                        const cs = run.from - (round ? 0 : dx) + shift + at * pitch
                         const ring = []
                         for (let k = 0; k < 6; ++k) {
                             const a = Math.PI / 6 + k * Math.PI / 3
-                            ring.push([cs + Math.cos(a) * r * halfWidth, ct + Math.sin(a) * r])
+                            ring.push([cs + Math.cos(a) * r * halfWidth * wide, ct + Math.sin(a) * r])
                         }
                         result.push({ kind: line.kind, closed: true, points: ring, width: width, colour: colour, clip: true })
                     }
@@ -2318,6 +2355,7 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
             if (made.material === undefined && line.material && plain.indexOf(line.kind) >= 0) made.material = line.material
             if (made.pipe === undefined && line.pipe) made.pipe = true
             if (line.moves !== undefined) made.moves = line.moves
+            if (line.halo !== undefined) made.halo = clamp(finite(line.halo, 1), 0, 1)
             // Dashes come out even, none of them a stump at the end.
             if (made.dash && made.points && made.points.length > 1) {
                 let long = 0

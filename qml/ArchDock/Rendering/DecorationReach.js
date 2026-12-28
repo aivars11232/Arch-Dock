@@ -114,7 +114,7 @@ const reaches = {
     "plasma-blade-violet": [0.6, 0.6, 0.38, 0, 0, 1.2],
     "twin-plasma-blade": [0.6, 0.6, 0.38, 0, 0, 1.2],
     "laser-gate": [1.45, 1.45, 0.88, 0, 0, 1.6],
-    "plasma-arc": [0.9, 1.17, 0.88, 0, 0, 1.9],
+    "plasma-arc": [0.8, 1.15, 0.88, 0, 0, 1.8],
     "force-field": [2.26, 2.26, 1.18, 0, 0, 1.8],
     "carina-nebula": [1.35, 1.1, 0.78, -0.12, 0, 1.15],
     "pillars-of-creation": [1.5, 1.1, 0.92, 0, 0, 1.34],

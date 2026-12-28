@@ -1033,4 +1033,25 @@ TestCase {
         verify(JSON.stringify(plain.elements) !== JSON.stringify(blue.elements))
         verify(blue.elements.some(function(e) { return e.role === "body" && e.albedo.texture === "gold-polished" }))
     }
+
+    // Force Field's net stands on a whole pane in a 3D scene (its lines alone
+    // are too thin for a solid), and it and Plasma Arc keep there the light
+    // the flat picture shows; no other look is touched, and none laid flat.
+    function test_aNetOfLightStandsOnItsPane() {
+        const panes = [], drawn = []
+        const opacity = function(scene) { return scene.elements.filter(function(e) { return e.role === "body" }).map(function(e) { return e.opacity }) }
+        for (const decoration of DecorationCatalogue.decorations) {
+            const flat = DecorationScene.scene(decoration, ring(), 26, [60, 240, 420, 600], { step: 4 })
+            const solid = DecorationScene.scene(decoration, ring(), 26, [60, 240, 420, 600], { step: 4, solids: true })
+            compare(flat.lightsAsDrawn, undefined, decoration.id)
+            if (solid.lightsAsDrawn) drawn.push(decoration.id)
+            // (One that is a tube there has no body to lay.)
+            const had = opacity(flat), has = opacity(solid)
+            if (has.every(function(one) { return had.includes(one) })) continue
+            panes.push(decoration.id)
+            compare(has, had.map(function() { return 1 }), decoration.id)
+        }
+        compare(panes, ["force-field"])
+        compare(drawn, ["plasma-arc", "force-field"])
+    }
 }
