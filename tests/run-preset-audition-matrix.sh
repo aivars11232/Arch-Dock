@@ -236,7 +236,9 @@ preset_temporary_group() {
     token="$(panel_registry_value "$id" freeOwnershipToken)"
     [[ "$token" == archdock-managed-* ]]
     preset_require_equal 1 "$(free_host_match_count "$id" "$token")" 'S5 one converted host'
-    preset_require_equal 1 "$(panel_registry_value "$id" settingsRevision)" 'S5 initial revision'
+    # The new record is revision 1; saving the place Plasma gave the panel makes it 2.
+    preset_free_place_settled "$(panel_registry_value "$id" freeDesktopContainmentId)" "$(panel_registry_value "$id" freeDockAppletId)"
+    [[ "$(panel_registry_value "$id" settingsRevision)" == [12] ]] || { printf 'S5 revision: %s\n' "$(panel_registry_value "$id" settingsRevision)" >&2; return 1; }
     preset_unrelated_unchanged S5; preset_no_orphans
 
     # A new edge panel is one of Arch Dock's own bars: nothing is made in
@@ -311,6 +313,7 @@ preset_icons_group() {
     revision="$(panel_registry_value "$id" settingsRevision)"
     reply="$(panel_call applyPanelSettingsTransaction "$id" "uint64 $revision" '{}' "{'reducedMotion': <true>}")"
     [[ "$reply" == *"'success': <true>"* ]] || { printf '%s\n' "$reply" >&2; return 1; }
+    preset_free_place_settled "$(panel_registry_value "$id" freeDesktopContainmentId)" "$(panel_registry_value "$id" freeDockAppletId)"
     builtins="$(find "$ARCHDOCK_PRESET_BUILTIN_ROOT/icons" -type f -name '*.json' -print0 | sort -z | xargs -0 sha256sum)"
     defaults_file="$XDG_DATA_HOME/Arch Dock/Arch Dock/presets/defaults.json"
     local index=0 selection='.presets[0:5][]'
@@ -584,15 +587,21 @@ preset_defaults_group() {
 }
 
 # Waits until a free panel's place and the panels' list hold still (Plasma's
-# desktop eases its widgets to a changed widget area).
+# desktop eases its widgets to a changed widget area) and the panel's record
+# holds that place: Arch Dock reads where Plasma put a new free panel a few
+# seconds after it was made.
 preset_free_place_settled() {
-    local previous='' current attempt same=0
-    for ((attempt = 0; attempt < 150; ++attempt)); do
-        current="$(preset_free_geometry "$1" "$2")|$(panel_registry_json)"
+    local previous='' place records current attempt same=0
+    for ((attempt = 0; attempt < 250; ++attempt)); do
+        place="$(preset_free_geometry "$1" "$2")"; records="$(panel_registry_json)"; current="$place|$records"
         if [[ "$current" == "$previous" ]]; then ((same += 1)); else same=0; previous="$current"; fi
-        ((same >= 8)) && return 0
+        ((same >= 8)) && jq -e --arg applet "$2" --argjson place "$place" \
+            'any(.[]; (.freeDockAppletId | tostring) == $applet and .x == ($place.x | round) and .y == ($place.y | round))' \
+            <<<"$records" >/dev/null && return 0
         sleep 0.1
     done
+    printf 'Free panel widget %s did not settle, or its place was not saved: %s, saved %s\n' "$2" "$place" \
+        "$(jq -c --arg applet "$2" '[.[] | select((.freeDockAppletId | tostring) == $applet) | {x, y}]' <<<"$records")" >&2
     return 1
 }
 # A previewed free panel has its new size once its widget has drawn the look,

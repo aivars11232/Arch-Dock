@@ -1632,9 +1632,12 @@ PlasmoidItem {
                 // Told first: the container reports its move as it is made.
                 const moving = movingItself
                 movingItself = true
-                movingItself = DockWindowPolicy.takeDesktopRoom(container, container.layout,
+                const placed = DockWindowPolicy.takeDesktopRoom(container, container.layout,
                     implicitWidth + container.leftPadding + container.rightPadding,
-                    implicitHeight + container.topPadding + container.bottomPadding) || moving
+                    implicitHeight + container.topPadding + container.bottomPadding)
+                movingItself = placed || moving
+                // The place Plasma gave it is saved with the report after this.
+                if (placed && settledSinceStart && !root.commandedMove) placeToSave = true
             }
             onImplicitWidthChanged: if (root.freeSurface) roomAgain.restart()
             onImplicitHeightChanged: if (root.freeSurface) roomAgain.restart()

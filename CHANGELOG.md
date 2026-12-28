@@ -63,7 +63,7 @@ bars, and they get a bell and a 3D page of their own.
   "Launch failed".
 - **An icon's endless movement on a click** stops where it began, not halfway.
 - **A new free panel you never moved** is kept where it stands: a saved profile
-  put it in another place.
+  put it in another place. So is one that grew with a new look.
 - **With two screens**, a panel of Plasma's that Arch Dock draws with stands,
   holograms or glow goes along when Plasma moves it to the other screen. It
   stayed behind, and the panel looked empty.

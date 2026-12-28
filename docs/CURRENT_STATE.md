@@ -143,7 +143,9 @@ changed that is good to know:
   made-up (240, 180) in its record. `createFreePanelTransaction` reads the place
   4 s later (again every 4 s while a draft, a trial, a profile or an update has
   the panel), a trial that is applied half a second later, and a profile that is
-  made or saved reads every free panel's first (`saveFreePanelPlaces`).
+  made or saved reads every free panel's first (`saveFreePanelPlaces`). A panel
+  that grew and was placed again by Plasma (`takeRoom` in the dock widget) tells
+  of its new place too.
 - **`OverflowHost` belongs to the screen it was shown on**: when the panel's
   screen has another name it is hidden and shown again a turn later
   (`moveOver`), and closed by the compositor with its screen it comes back

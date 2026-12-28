@@ -6689,6 +6689,7 @@ void PanelWindowCapabilityTest::addPanelMenuAddsAnEmptyBar()
         QSKIP(qPrintable(why));
     ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
     QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
     PanelWindow window(engine);
     auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
         ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
