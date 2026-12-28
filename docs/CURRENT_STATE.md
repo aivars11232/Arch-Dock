@@ -1,5 +1,16 @@
 # Arch Dock current state
 
+## Release 0.1.1-60 — 28 December 2026
+
+Everything below marked "after 0.1.1-59" is in it. The code was read for bugs
+in fifteen rounds before it; the last found nothing in what is new. All 174
+tests passed on the owner's PC at the tagged commit (dcf22cb). On three slower
+machines that draw in software, five of them passed only on a repeat: they
+measured time, not Arch Dock, and wait longer since. Updated from 0.1.1-59 on a
+private desktop, every panel stood where it had stood. Tag v0.1.1-60, signed with
+arch-dock-update-1, latest and immutable on GitHub; checks in the audit
+folder's `evidence/PACKAGE-60/`.
+
 ## Release 0.1.1-59 — 27 December 2026
 
 Everything below marked "after 0.1.1-58" is in it. The code was read for bugs

@@ -4,6 +4,7 @@
 
 #include "PresetTestSupport.h"
 
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QHash>
 #include <QImage>
@@ -1024,7 +1025,11 @@ void PresetLibraryTest::verifyRenderedCards(bool energyOnly)
         }
         QImage previous;
         int stableFrames = 0;
-        for (int attempt = 0; attempt < 100; ++attempt)
+        // Qt draws the surface on a thread that gets only the processor time
+        // nothing else wants, so on a busy machine it can take many seconds.
+        QElapsedTimer waited;
+        waited.start();
+        while (waited.elapsed() < 60000)
         {
             QTest::qWait(20);
             if (preview->property("activeRendererTier").toString() != expectedTier) continue;

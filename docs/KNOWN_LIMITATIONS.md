@@ -436,6 +436,12 @@ Plasma keeps a free panel's widget out of a Plasma panel's own area and on
 the screen, so a free panel put on the desktop from a profile or a preset,
 or put back by Arch Dock, may settle a little away from its saved position;
 the backend accepts that placement, and the size the panel's look gives it.
+Plasma also puts its desktop widgets on a grid of its own when it starts: a
+free panel can stand a few pixels off (up to about 12) after the first start
+that follows its being placed, and stays there from then on. A flat panel's
+body is drawn by Qt on a thread that gets only the processor time nothing else
+wants, so while every core is busy it can appear, or follow a change, later
+than its icons.
 True 3D draws at Medium quality unless High or Low is chosen on Panels > 3D
 > Render quality, on free and edge panels alike: High supersamples the scene
 (four times the pixels), which a weak graphics chip may not keep up with.

@@ -300,6 +300,9 @@ preset_icons_group() {
     reply="$(preset_variant_json "$(panel_call createFreePanel)")"
     jq -e '.success and .ownershipVerified' <<<"$reply" >/dev/null
     id="$(jq -r '.panelId' <<<"$reply")"
+    # Its saved place counts as a change of the panel, so nothing is changed
+    # before that: a change made on the older settings is refused.
+    preset_free_place_settled "$(panel_registry_value "$id" freeDesktopContainmentId)" "$(panel_registry_value "$id" freeDockAppletId)"
     revision="$(panel_registry_value "$id" settingsRevision)"
     reply="$(panel_call applyPanelSettingsTransaction "$id" "uint64 $revision" \
         "{'type': <'launcher'>, 'layout': <'circular'>, 'layoutRadius': <150>, 'iconSize': <52>, 'spacing': <9>}" '{}')"
@@ -371,6 +374,7 @@ preset_icons_group() {
         jq -e '.success and .ownershipVerified' <<<"$reply" >/dev/null
         new_id="$(jq -r '.panelId' <<<"$reply")"
         preset_require_equal "$preset" "$(panel_registry_record_snapshot "$new_id" | jq -r '.presetOrigin.iconPresetId')" "$preset default used by new panel"
+        preset_free_place_settled "$(panel_registry_value "$new_id" freeDesktopContainmentId)" "$(panel_registry_value "$new_id" freeDockAppletId)"
         apply_panel_settings "$new_id" "{'type': <'launcher'>}" "$preset default capture content"
         require_true_reply "$(panel_call pinPanelUrls "$new_id" "['file:///usr/share/applications/firefox.desktop', 'file:///usr/share/applications/org.kde.dolphin.desktop', 'file:///usr/share/applications/org.kde.kate.desktop']")"
         preset_capture "$new_id" "$preset-default"

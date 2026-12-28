@@ -2149,11 +2149,22 @@ def run_interaction_matrix(free_panel):
                  (f"panelById({native_id}).location = '{location}';",))
 
         # Arch Dock puts a panel Plasma moved back where it saved it, at once:
-        # the dock's move into its panel is counted rather than sampled.
+        # the dock's move into its panel is counted rather than sampled. On a
+        # slow machine the panel can be back before its dock was told of the
+        # move; Plasma then moves it again.
         inside_before = host().get("insideCount", 0)
-        plasma_location("top" if edge_now != "top" else "bottom")
-        wait_for(lambda: host().get("insideCount", 0) > inside_before,
-                 "a panel Plasma moved elsewhere draws its dock in itself")
+        moved_at = 0.0
+
+        def drawn_inside():
+            nonlocal moved_at
+            if host().get("insideCount", 0) > inside_before:
+                return True
+            if time.monotonic() - moved_at > 5:
+                plasma_location("top" if edge_now != "top" else "bottom")
+                moved_at = time.monotonic()
+            return False
+
+        wait_for(drawn_inside, "a panel Plasma moved elsewhere draws its dock in itself", 30)
         plasma_location(edge_now)
         wait_for(lambda: host().get("overflowHosting") is True, "put back, it is drawn past the panel again")
 
