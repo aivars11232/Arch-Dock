@@ -3118,6 +3118,21 @@ TestCase {
         return view
     }
 
+    // How bright a look's halo is and how dark the sky behind its light are drawn
+    // into the picture: changed alone, it is painted anew.
+    function test_whatIsPaintedIntoALookIsPaintedAnew_data() {
+        return [{ tag: "a halo", look: "neon", setting: "glowIntensity", value: 0.3 },
+                { tag: "a sky", look: "lightning", setting: "lightningBackground", value: 0.9 },
+                { tag: "a sky behind curtains", look: "aurora", setting: "lightningBackground", value: 0.1 }]
+    }
+    function test_whatIsPaintedIntoALookIsPaintedAnew(data) {
+        const view = paintedLook("horizontal", 5, data.look)
+        let done = 0
+        findChild(view.look, "procedural-surface-canvas").painted.connect(() => ++done)
+        view.look[data.setting] = data.value
+        tryVerify(() => done > 0, 3000, "painted anew")
+    }
+
     // Along a bar a look stands out where the viewer asks for it, and is drawn as
     // ever at 0; Studio offers what is seen on it (LayoutEngine.depthOfLook):
     // there it changes what is drawn plainly, and nothing past the band's ends.

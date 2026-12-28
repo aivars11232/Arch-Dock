@@ -66,12 +66,12 @@ function actionAppId(entries, appId) {
 // those that change, "" for one left without icons. `parts` are the groups as
 // the bar has them, { id, icons }, a part's id "<segment>~<icon>"; `beforeId` is
 // the icon it goes before, "" for the last place, null where the row's order
-// stays.
+// stays. (One out of the decoration's seat was in none of them.)
 function partHeads(parts, movedId, targetId, beforeId) {
     const from = parts.findIndex(part => (part.icons || []).includes(movedId));
     const to = parts.findIndex(part => (part.icons || []).includes(targetId));
     const segment = part => String(part.id).split("~")[0];
-    if (from < 0 || to < 0 || (from === to && beforeId === null) || segment(parts[from]) !== segment(parts[to]))
+    if (to < 0 || (beforeId === null && (from < 0 || from === to)) || (from >= 0 && segment(parts[from]) !== segment(parts[to])))
         return {};
     const heads = {};
     parts.forEach((part, k) => {

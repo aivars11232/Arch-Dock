@@ -758,14 +758,16 @@
         // Which icon each part of a group starts with as the icons change by
         // themselves: the widget between two icons stays between those.
         {
-            const follow = function(before, after, cuts, wanted) {
+            // (`wanted`: dragged before that icon; `between`: how they stand on the way there.)
+            const follow = function(before, after, cuts, wanted, given, between) {
                 const root = { iconsStood: {}, headsWanted: null, groupCuts: cuts, startParts: heads => { root.heads = heads } }
                 const run = new Function("root", "with (root) { return function() {" + body("followIcons")[2] + "\n} }")(root)
-                for (const stood of [before, after]) {
+                for (const stood of between ? [before, between, after] : [before, after]) {
                     root.dockGroups = Object.keys(stood).map(id => ({ id: id, icons: stood[id] }))
                     root.heads = {}
-                    if (stood === after && wanted) root.headsWanted = { heads: {}, order: Object.values(before).reduce((all, icons) => all.concat(icons), []).join("\n") }
+                    if (stood === (between || after) && wanted !== undefined) root.headsWanted = { heads: given || {}, before: wanted, stood: before }
                     run()
+                    if (stood === between && root.headsWanted === null) wrong.push("a dragged icon taken for at its place before it was")
                 }
                 return JSON.stringify(root.heads)
             }
@@ -774,7 +776,12 @@
             meant("pinned into another segment", follow({ l: ["p"], r: ["w"], "r~x": ["x", "y", "z"] }, { l: ["p", "x"], r: ["w", "y", "z"] }, ["r~x"]), '{"r~x":"y"}')
             meant("pinned, put before one that stood before it", follow({ m: ["p", "w"], "m~x": ["x", "y"] }, { m: ["p"], "m~x": ["x", "w", "y"] }, ["m~x"]), '{"m~x":"y"}')
             meant("pinned, and the only one there", follow({ m: ["p", "w"], "m~x": ["x"] }, { m: ["p"], "m~x": ["x", "w"] }, ["m~x"]), '{"m~x":""}')
-            meant("the same by hand", follow({ m: ["p", "w"], "m~x": ["x", "y"] }, { m: ["p"], "m~x": ["x", "w", "y"] }, ["m~x"], true), "{}")
+            meant("the same by hand", follow({ m: ["p", "w"], "m~x": ["x", "y"] }, { m: ["p"], "m~x": ["x", "w", "y"] }, ["m~x"], "y"), "{}")
+            meant("to the last place by hand", follow({ m: ["p", "w"], "m~x": ["x", "y"] }, { m: ["p"], "m~x": ["x", "y", "w"] }, ["m~x"], ""), "{}")
+            meant("out of the seat, past where it stood", follow({ m: ["a"], "m~b": ["b", "c"] }, { m: ["a", "s"], "m~b": ["b", "c"] }, ["m~b"], "b", { "m~b": "s" },
+                { m: ["a"], "m~b": ["b", "c", "s"] }), '{"m~b":"s"}')
+            meant("out of the seat to the last place", follow({ m: ["a"], "m~b": ["b", "c"] }, { m: ["a"], "m~b": ["b", "c", "s"] }, ["m~b"], "", {},
+                { m: ["a", "s"], "m~b": ["b", "c"] }), "{}")
             meant("one more before it", follow({ m: ["p"], "m~x": ["x", "y"] }, { m: ["p", "n"], "m~x": ["x", "y"] }, ["m~x"]), "{}")
             meant("gone with none left", follow({ m: ["p"], "m~x": ["x"] }, { m: ["p"] }, ["m~x"]), "{}")
         }

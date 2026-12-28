@@ -12,10 +12,11 @@ panels kept every place, look and widget.
 
 ## A bar's look in depth — 2026-12-28 (after 0.1.1-59)
 
-Arch Dock's own bars have a 3D page in Panel Studio (Panels > 3D). A bar is seen from straight in front, where a tilted scene looks
-the same as the flat drawing, so it has no 3D switch; the page has what makes a
-difference there, and nothing changes until it is set. With a decoration it has
-three sliders, 1 as designed:
+Arch Dock's own bars have a 3D page in Panel Studio (Panels > 3D). A bar is
+seen from straight in front, where a tilted scene looks the same as the flat
+drawing, so it has no 3D switch; the page has what makes a difference there,
+and nothing changes until it is set. With a decoration it has three sliders, 1
+as designed:
 
 - **Relief depth** (`barRelief`, 0 to 2): how deep the materials' relief and
   what is carved into the body are. **Body thickness** (`barBodyThickness`, 0.3
@@ -50,6 +51,55 @@ smooth plates look as flat with it as without), a body on all but lightning and
 aurora. `test_aBarsPaperStandsOut` prints and checks on the graphics card that
 what is offered changes the bar by more than 3 of 255. How wide a plain bar is,
 its own thickness already sets.
+
+## What stands on a bar, and where — 2026-12-27 (after 0.1.1-59)
+
+- **Five empty panels** in Plasma's Add Panel menu (`plasma-layout-template-*`:
+  bottom, top, left, right, free). Each makes a small Plasma panel that only
+  carries the order (`bootstrapAction`) to the backend
+  (`BootstrapCoordinator.qml`, `PanelWindow::addEmptyBar`); the backend takes it
+  away and makes a panel of its own. A panel without a record, or one Plasma
+  has taken over, is removed from its own menu as any other.
+- **The application menu and the power button have a place at the ends of every
+  bar** (`PanelButtons.onBand` where the look has none of its own,
+  `PanelScene.onPlainBand`), and nothing else stands there. Without a
+  decoration they are drawn as glass (`GlassButtons.qml`), the menu as an icon
+  of the dock's. The power button is one, and the others come out of it.
+- **A widget or a spacer between two icons** parts the dock's row there: the
+  bar's own config has `group:<segment>~<icon>` in its `Arrangement`, "before
+  that icon" (`FreeEntryPolicy.partHeads`, `LayoutEngine.partedRow`). An icon
+  that is gone lets the widget stand at the group's end.
+- **An empty dock among a bar's widgets takes no room** (`barEmptyRoom`), and a
+  group of icons that rests closed stays open where its look draws no band to
+  open it by.
+
+## What a click on a bar opens — 2026-12-28 (after 0.1.1-59)
+
+The backend opens everything: it knows the entry, "Open With…" and what to say
+when it fails. On Wayland KDE lets a window come to the front only with a token
+that the clicked window itself has asked for, and that window is the bar's. So
+the dock widget asks for it (`ClickToken`, `callDockToOpen`) and hands it over
+in a call of its own, `giveActivationToken`, right before the one that opens;
+the backend uses it for the next program it starts within two seconds
+(`DockModel::startWithDialogs`, KIO's startup id). Opened by the bar's own
+program KDE asks which application to use ("Choose Application"); opened by the
+backend without the token a running program only asks for attention. An older
+backend does not know the call and opens as it did.
+
+## The bars' own bell — 2026-12-27 (after 0.1.1-59)
+
+Plasma's notifications widget works only in the program that receives the
+notifications, which is Plasma's desktop: in the bars' program it is crossed
+out. `plasma-bar-bell/` is a widget with the same name for that program alone
+(`src/bars/main.cpp` puts its folder first), so bars and trays need nothing
+else. `BellSource.qml` listens as Plasma lets other programs do
+(`WatchedNotificationsModel`, one for each program and never made twice), and
+keeps what that model does not know (`known`): what came while popups were held
+back, and what a notification can do once the model has let go of its buttons.
+`BellChoice.cpp` decides whose bell the bars load: Arch Dock's while Plasma's
+desktop holds the notifications, Plasma's own where nobody else does; when that
+changes the bars start again once. What it cannot do is in
+KNOWN_LIMITATIONS.md.
 
 ## Glass bubbles and symbol styles on a bar — 2026-12-26 (after 0.1.1-58)
 

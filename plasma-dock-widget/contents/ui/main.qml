@@ -111,13 +111,14 @@ PlasmoidItem {
     // Set by the bar: the parts its groups of icons have where widgets stand
     // between them (PanelScene). Told to it when one was dragged: which icon
     // each part now starts with, of those that change ({ <part>: <icon>, "" for
-    // none }), and whether that one's place among the icons changes too.
+    // none }), whether that one's place among the icons changes too, and which
+    // icon it then stands before ("" for the last place).
     property var barCuts: []
-    signal barPartsStart(var heads, bool ordered)
+    signal barPartsStart(var heads, bool ordered, string before)
     function moveAmongParts(movedId, targetId, beforeId) {
         const heads = FreeEntryPolicy.partHeads(barGroups, movedId, targetId, beforeId)
         if (beforeId !== null || Object.keys(heads).length > 0)
-            barPartsStart(heads, beforeId !== null)
+            barPartsStart(heads, beforeId !== null, beforeId || "")
     }
     // Read by the bar: where a blade of light's hilt lies along it ([from, to],
     // null for none), which its icons start after when it is at the bar's

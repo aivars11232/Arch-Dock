@@ -100,7 +100,19 @@ ContainmentItem {
         }
         if (!all.length)
             return
-        const heads = {}, dragged = headsWanted !== null && headsWanted.order !== all.join("\n")
+        // What the dragged icon is to stand behind changes once it is there: one
+        // out of the decoration's seat stands at its old place first.
+        const behind = stood => {
+            const icons = [].concat(...Object.values(stood)), at = icons.indexOf(headsWanted.before)
+            if (headsWanted.before !== "")
+                return at < 0 ? "" : String(icons[at - 1])
+            const last = {}
+            for (const part in stood)
+                if (stood[part].length)
+                    last[segment(part)] = stood[part][stood[part].length - 1]
+            return JSON.stringify(last)
+        }
+        const heads = {}, dragged = headsWanted !== null && behind(headsWanted.stood) !== behind(stand)
         if (dragged) {
             Object.assign(heads, headsWanted.heads)
             headsWanted = null
@@ -142,15 +154,17 @@ ContainmentItem {
         target: root.dockApplet
         ignoreUnknownSignals: true
         // An icon was dragged from one part to another; `ordered`: its place
-        // among the icons is still to change.
-        function onBarPartsStart(heads, ordered) {
+        // among the icons is still to change, to the one before `before`, "" for
+        // the last one.
+        function onBarPartsStart(heads, ordered, before) {
             headsForgotten.stop()
             root.headsWanted = null
             if (!ordered) {
                 root.startParts(heads)
                 return
             }
-            root.headsWanted = { heads: heads, order: root.dockGroups.reduce((all, group) => all.concat(group.icons || []), []).join("\n") }
+            root.headsWanted = { heads: heads, before: before,
+                                 stood: Object.fromEntries(root.dockGroups.map(group => [group.id, group.icons || []])) }
             headsForgotten.start()
         }
     }

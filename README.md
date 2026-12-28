@@ -81,16 +81,18 @@ the folder's menu), with previews.
 
 **Bars.** Enter Edit Mode from a bar's right-click menu: Panel Studio
 opens for that bar and every widget shows its remove and settings buttons.
-Drag widgets, icons and whole groups of icons anywhere along the bar; a
-**+** beside the bar adds a Spacer, a Margins Separator or any Plasma
-widget. A bar fits its content or takes the length you set; thicker bars
-grow their icons. Plasma's launchers on a bar (Application Launcher,
-Application Menu, Application Dashboard, your own picture on them too) are
-drawn as the dock's icons, with its tiles, 3D icons and holograms. On a bar
-that wears a decoration or a frame, the application menu and the power button
-are parts of that look instead (a wand makes them when its light is clicked);
-right-click one for its icon, colours, order and movements. Everywhere on
-a bar the power button is one button: click it and Lock, Sleep and the others
+Drag widgets, icons and whole groups of icons anywhere along the bar, a
+widget or a spacer between two icons too; a **+** beside the bar adds a
+Spacer, a Margins Separator or any Plasma widget. The tray's symbols go into
+the order you drag them into, and a bell shows the notifications Plasma
+shows. A bar fits its content or takes the length you set; thicker bars grow
+their icons. Plasma's launchers on a bar (Application Launcher, Application
+Menu, Application Dashboard, your own picture on them too) are drawn as the
+dock's icons, with its tiles, 3D icons and holograms. On a bar that wears a
+decoration or a frame, the application menu and the power button are parts
+of that look instead (a wand makes them when its light is clicked);
+right-click one for its icon, colours, order and movements. Everywhere on a
+bar the power button is one button: click it and Lock, Sleep and the others
 come out into the screen like a drawer.
 
 **Panel Studio.** One window per panel: General, Size, Appearance,
@@ -102,8 +104,9 @@ keeps them, Cancel drops them.
 ## Everyday use
 
 - **Panels:** right-click an Arch Dock panel for **Configure Arch Dock…**,
-  **Enter Edit Mode** (bars) and **Remove Panel**. New panels come from
-  Panel Studio opened on its own, which starts on its new-panel page.
+  **Enter Edit Mode** (bars) and **Remove Panel**. New panels come from the
+  desktop's **Add Panel** menu (an empty one for each edge, and a free one) or
+  from Panel Studio opened on its own, which starts on its new-panel page.
 - **Icons:** drag an icon along its panel to a new place, in edit mode or
   not; a click still opens the application. Right-click for its menu.
 - **Widgets on bars:** drag them anywhere along the bar; in edit mode use

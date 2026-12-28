@@ -882,6 +882,8 @@ Item {
             function onCustomColorChanged() { canvas.requestPaint() }
             function onPanelOpacityChanged() { canvas.requestPaint() }
             function onSparkleIntensityChanged() { canvas.requestPaint() }
+            function onLookGlowChanged() { canvas.requestPaint() }
+            function onLightningBackgroundChanged() { if (root.surfaceStyle.clearGround) canvas.requestPaint() }
             function onMaterialSourceChanged() { canvas.loadMaterial() }
         }
 

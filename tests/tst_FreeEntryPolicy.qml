@@ -131,7 +131,10 @@ TestCase {
             { tag: "to the end of those before", moved: "a", target: "c", before: "d", heads: ({}) },
             { tag: "the first behind it to the last place", moved: "d", target: "f", before: "", heads: { "main~d": "e" } },
             { tag: "the only one of its part", moved: "g", target: "a", before: "a", heads: { "main~g": "" } },
-            { tag: "to another segment", moved: "a", target: "x", before: "x", heads: ({}) }
+            { tag: "to another segment", moved: "a", target: "x", before: "x", heads: ({}) },
+            { tag: "out of the seat to the front of those behind", moved: "s", target: "d", before: "d", heads: { "main~d": "s" } },
+            { tag: "out of the seat to the last place", moved: "s", target: "f", before: "", heads: ({}) },
+            { tag: "out of the seat, let go nowhere new", moved: "s", target: "d", before: null, heads: ({}) }
         ];
     }
     function test_iconPassesWhatStandsBetweenABarsIcons(data) {

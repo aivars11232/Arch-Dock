@@ -764,16 +764,15 @@ bool PanelWindow::requestDockWindowAction(
     return m_dockModel.requestApplicationWindowAction(appId, windowId, action);
 }
 
-// The file or address behind an entry the panel holds, empty for any other.
+// The file or address behind an entry the panel holds, empty for any other. A
+// panel of Plasma's that Arch Dock has no record of, as earlier Add Panel
+// entries left them, holds the applications every panel shares.
 QUrl PanelWindow::dockEntryUrl(const QString &panelId, const QString &appId) const
 {
     if (appId.startsWith(QStringLiteral("status:"))) return {};
     const auto definition = m_panelRegistry.panelDefinition(panelId);
-    if (!definition)
-    {
-        return {};
-    }
-    const QVariantList entries = dockEntriesForPanel(panelId, definition->content.type);
+    const QVariantList entries =
+        dockEntriesForPanel(panelId, definition ? definition->content.type : QStringLiteral("hybrid"));
     const bool held = std::any_of(entries.cbegin(), entries.cend(), [&](const QVariant &entry)
         { return entry.toMap().value(QStringLiteral("appId")).toString() == appId; });
     if (!held)

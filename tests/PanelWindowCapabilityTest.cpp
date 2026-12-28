@@ -8381,6 +8381,20 @@ void PanelWindowCapabilityTest::desktopLaunchIsBoundToTheSelectedPanelEntry()
         .first().toMap().value("stableIdentity"), entry.value("stableIdentity"));
     QVERIFY(window.removePanelEntry(panelId, entryId));
     QVERIFY(!window.launchDockEntry(panelId, entryId, QString{}));
+
+    // A panel an earlier Add Panel entry left, without a record, shows the
+    // applications all panels share, and those open from it.
+    auto *model = qobject_cast<DockModel *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("dockModel")).value<QObject *>());
+    QVERIFY(model && model->pinUrl(QUrl::fromLocalFile(path)));
+    const QString left = QStringLiteral("template-170"), shared = model->applicationIdForUrl(QUrl::fromLocalFile(path));
+    const QVariantList shown = window.dockEntriesForPanel(left, QStringLiteral("launcher"));
+    QVERIFY(std::any_of(shown.cbegin(), shown.cend(), [&shared](const QVariant &one) {
+        return one.toMap().value(QStringLiteral("appId")).toString() == shared; }));
+    QVERIFY(QFile::remove(mainMarker));
+    QVERIFY(window.launchDockEntry(left, shared, QString{}));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(mainMarker), 5000);
+    QVERIFY(!window.launchDockEntry(left, entryId, QString{}));
 }
 
 void PanelWindowCapabilityTest::folderRequestsValidatePanelAndChild()
