@@ -776,7 +776,7 @@ void PanelSettingsSchemaTest::iconParametersRoundTripAndRespectBounds()
     const auto bounded = PanelDefinition::fromLegacyMap(record);
     QVERIFY(bounded.has_value());
     QCOMPARE(bounded->iconStyle.diameter, 40);
-    QCOMPARE(bounded->iconStyle.logoSize, 100);
+    QCOMPARE(bounded->iconStyle.logoSize, 120);
     QCOMPARE(bounded->iconStyle.outlineWidth, 12);
     QCOMPARE(bounded->iconStyle.pedestalHeight, 5);
     QCOMPARE(bounded->iconStyle.bodyColor, QString{});

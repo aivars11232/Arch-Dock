@@ -188,9 +188,12 @@ was. Bottom, Top and Side stand last in that list.
 To change a panel, right-click it and choose **Configure Arch Dock…**. Panel
 Studio then edits that panel.
 
-**Icons > Appearance** has the **Icon style**. **Diameter**, **Logo size**,
-**Outline thickness** and the body and outline colours appear where the style
-draws them; an empty colour uses the style's own.
+**Icons > Appearance** has the **Icon style** and the icons' sizes. **Size** is
+the room each icon has; a free panel grows with it. **Icon size in its place**
+makes the icons themselves larger or smaller while the panel stays as it is:
+120 % fills the whole room. **Diameter**, **Outline thickness** and the body
+and outline colours appear where the style draws them; an empty colour uses the
+style's own.
 
 Dark Orb starts without a pedestal. Turn on **Pedestal** under **Icon style
 pedestal** on the **Pedestals** page to get one and to set its height and

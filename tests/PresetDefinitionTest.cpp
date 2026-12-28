@@ -444,7 +444,7 @@ void PresetDefinitionTest::iconPresetParametersAreBoundedAndRoundTrip()
     for (auto it = parameters.cbegin(); it != parameters.cend(); ++it)
         QCOMPARE(preset->panelValues().value(it.key()), it.value());
     for (const auto &invalid : {QVariantMap{{"layout", "circular"}}, QVariantMap{{"scene3DCameraPitch", 12}},
-             QVariantMap{{"iconLogoSize", 101}}, QVariantMap{{"iconPedestalEnabled", "yes"}},
+             QVariantMap{{"iconLogoSize", 121}}, QVariantMap{{"iconPedestalEnabled", "yes"}},
              QVariantMap{{"iconShape", "Hexagon"}}, QVariantMap{{"iconBodyColor", "#broken"}}}) {
         diagnostics.clear();
         QVERIFY(!IconPresetDefinition::fromVariantMap(withValue(object, "/icon/parameters", invalid), &diagnostics));

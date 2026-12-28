@@ -460,6 +460,27 @@ TestCase {
             "pedestal colour must change the drawn image")
     }
 
+    // The icon's size in its place: from a quarter of what its tile, or the
+    // room of one, holds up to all of its place. What it takes of the panel
+    // stays the same.
+    function test_iconSizeInItsPlace_data() {
+        return [{ tag: "no tile", settings: { iconTilesEnabled: false } }, { tag: "a tile", settings: { iconTileMode: "custom" } }]
+    }
+    function test_iconSizeInItsPlace(data) {
+        const scene = shapeScene(loadStyle("plain-original"), data.settings), cell = scene.logicalSize
+        const drawn = () => scene.glyphItem.width * scene.glyphItem.scale
+        const usual = drawn(), reach = scene.restReach
+        let before = 0
+        for (const size of [25, 55, 95, 100, 110, 120]) {
+            scene.tileSettings = Object.assign({ iconLogoSize: size }, data.settings)
+            fuzzyCompare(drawn(), Math.min(cell, usual * size / 95), 0.5, size + " %")
+            verify(drawn() > before + 1, size + " % is larger than the step before")
+            before = drawn()
+            if (!scene.tileRenderingEnabled) compare(scene.restReach, reach, "and takes no more room")
+        }
+        verify(before > 0.97 * cell, "the largest fills its place")
+    }
+
     function test_declaredFamiliesRenderAroundTheRealGlyph() {
         for (let index = 0; index < styleIds.length; ++index) {
             const scene = createScene(styleIds[index])

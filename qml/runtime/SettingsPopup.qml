@@ -1547,12 +1547,16 @@ Window {
                     row.description = qsTr("On a curved path, values below 8 draw the icons together and 0 makes them touch. From 8 up they are spread evenly, unless there are more icons than fit: then the value is the gap between the ones shown.");
                 // An edge panel's or a bar's icons stop at what its thickness
                 // holds; the way to larger ones is a thicker panel.
-                if (String(source[index].key) === "iconSize" && isNativePanel())
-                    row.description = qsTr("As large as the panel's thickness holds. A thicker panel (Panels > Size) holds larger icons.");
+                // A free panel grows with the room its icons take.
+                if (String(source[index].key) === "iconSize")
+                    row.description = isNativePanel()
+                        ? qsTr("The room each icon has: as large as the panel's thickness holds. A thicker panel (Panels > Size) holds larger icons.")
+                        : qsTr("The room each icon has. The panel grows with it.");
                 // One plain sentence for what each of these changes on the
                 // dock.
                 const sentences = {
                     layoutPadding: qsTr("The space between the icons and the edge of the theme's artwork."),
+                    iconLogoSize: qsTr("Makes the icons themselves larger or smaller. The panel stays as it is."),
                     showBadges: qsTr("A round number in the top-right corner of an application's icon, such as unread messages, when the application reports one."),
                     showProgress: qsTr("A thin bar along the bottom of an application's icon while the application reports progress, such as a download."),
                     showTemporaryStatus: qsTr("For 5 seconds after you start an application, a small “!” on its icon, and a line in its tooltip, say whether it started.")
@@ -1668,6 +1672,7 @@ Window {
         return [section(qsTr("Icons"), qsTr("Settings currently applied to icons in the selected panel."), true),
             readOnlyRow(qsTr("Style"), optionLabel("iconStyle", panelValue("iconStyle", "plain-original"))),
             readOnlyRow(qsTr("Size"), panelValue("iconSize", 52) + qsTr(" px")),
+            readOnlyRow(qsTr("Icon size in its place"), panelValue("iconLogoSize", 95) + qsTr("%")),
             readOnlyRow(qsTr("Spacing"), Math.round(Number(panelValue("spacing", 8))) + qsTr(" px")),
             readOnlyRow(qsTr("Animation"), optionLabel("iconAnimation", panelValue("iconAnimation", "scale"))),
             readOnlyRow(qsTr("Magnification"), shared("magnificationEnabled", true) ? Number(shared("magnification", 1.65)).toFixed(2) + "×" : qsTr("Off"))]

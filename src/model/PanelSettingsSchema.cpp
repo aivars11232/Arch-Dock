@@ -1671,10 +1671,6 @@ const QVector<Descriptor> &schemaFields()
               100, "iconStyle.diameter", 40, 100, {}, false, true,
               editor("icons-appearance", "Diameter", "spin", {"studio"}, "icon-state-styling", {},
                      {{QStringLiteral("suffix"), QStringLiteral("%")}})),
-        panel("iconLogoSize", Access::Editor, Type::Integer, Normalization::IntegerRange,
-              95, "iconStyle.logoSize", 55, 100, {}, false, true,
-              editor("icons-appearance", "Logo size", "spin", {"studio"}, "icon-state-styling", {},
-                     {{QStringLiteral("suffix"), QStringLiteral("%")}})),
         panel("iconOutlineWidth", Access::Editor, Type::Integer, Normalization::IntegerRange,
               -1, "iconStyle.outlineWidth", -1, 12, {}, false, true,
               editor("icons-appearance", "Outline thickness", "spin", {"studio"}, "icon-state-styling", {},
@@ -1704,6 +1700,12 @@ const QVector<Descriptor> &schemaFields()
               editor("icons-appearance", "Size", "spin", {"studio"},
                      "icon-state-styling", {}, {{QStringLiteral("step"), 2}})),
                   {"dock-configuration"}),
+        // How much of the room `iconSize` gives the icon itself takes. The
+        // panel stays as it is.
+        panel("iconLogoSize", Access::Editor, Type::Integer, Normalization::IntegerRange,
+              95, "iconStyle.logoSize", 25, 120, {}, false, true,
+              editor("icons-appearance", "Icon size in its place", "spin", {"studio"}, "icon-state-styling", {},
+                     {{QStringLiteral("suffix"), QStringLiteral("%")}, {QStringLiteral("step"), 5}})),
         exposedTo(panel("spacing", Access::Editor, Type::Real, Normalization::RealRange, 8.0,
               "iconStyle.spacing", 0.0, 48.0, {}, false, true,
               editor("icons-appearance", "Spacing", "slider", {"studio"},

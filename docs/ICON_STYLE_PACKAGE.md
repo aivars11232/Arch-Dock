@@ -122,9 +122,10 @@ options are validated declarations; packages contain no executable code.
 Dark Orb's pedestal is off by default. Blue Pedestal and Red Pedestal icon
 presets enable it explicitly.
 
-Icons > Appearance saves diameter (40–100% of the cell), Logo size (55–100% of
-the inner diameter), outline width (Style default or 0–12 px), body/outline/glow
-colours and optional pedestal height/colour beside the single Style selector.
+Icons > Appearance saves diameter (40–100% of the cell), Icon size in its place
+(`iconLogoSize`, 25–120% of the inner diameter, never more than the cell),
+outline width (Style default or 0–12 px), body/outline/glow colours and optional
+pedestal height/colour beside the single Style selector.
 Empty colours retain the package palette. Controls appear only when their
 layers draw; pedestal height/colour wait for Pedestal to be enabled.
 The resolver fits the original application glyph to the contour's inner area;

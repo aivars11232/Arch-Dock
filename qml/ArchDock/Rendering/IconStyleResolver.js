@@ -461,10 +461,11 @@ function resolve(styleDefinition, flags, entry, tileSettings, logicalSize, defau
         ["org.archdock.iconParameters"] !== undefined;
     const innerDiameter = glyphInterior(sourceStyle, tiles, shape, logicalSize);
     if (parametersActive) {
-        const logo = innerDiameter * bounded(tiles.iconLogoSize, 55, 100, 95) / 100;
+        const logo = innerDiameter * bounded(tiles.iconLogoSize, 25, 120, 95) / 100;
         const normalScale = normalizedState(sourceStyle, "normal").glyphScale;
         // Preserve each state's declared relative enlargement; compensate
-        // its normal scale so Logo size measures the painted inner share.
+        // its normal scale so the setting measures the painted inner share.
+        // Above 100 % the icon fills its whole place, never more.
         const inset = bounded((1 - logo / normalScale) / 2, 0, 0.45, 0);
         style.safeGlyphInset = {left: inset, top: inset, right: inset, bottom: inset};
     }

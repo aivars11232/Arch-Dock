@@ -16444,6 +16444,22 @@ void PanelWindowCapabilityTest::studioIconAppearanceOptionsAreTransactional()
     window->show();
     QVERIFY(QTest::qWaitForWindowExposed(window));
     QVERIFY(QQuickTest::qWaitForPolish(window));
+    // How large the icon itself is drawn stands beside the room it takes, and
+    // each says what it does.
+    {
+        const QVariantList shown = rows(popup.get());
+        int room = -1;
+        for (int index = 0; index < shown.size(); ++index)
+            if (shown.at(index).toMap().value("key") == QStringLiteral("iconSize")) room = index;
+        QVERIFY(room > 0 && room + 1 < shown.size());
+        const QVariantMap place = shown.at(room).toMap(), icon = shown.at(room + 1).toMap();
+        QCOMPARE(icon.value("key").toString(), QStringLiteral("iconLogoSize"));
+        QCOMPARE(icon.value("label").toString(), QStringLiteral("Icon size in its place"));
+        QVERIFY(icon.value("description").toString().contains(QStringLiteral("larger or smaller")));
+        QVERIFY(place.value("description").toString().contains(QStringLiteral("room")));
+        QCOMPARE(fieldByKey(fields(), "iconLogoSize").value("minimumValue").toInt(), 25);
+        QCOMPARE(fieldByKey(fields(), "iconLogoSize").value("maximumValue").toInt(), 120);
+    }
     auto *diameter = visibleItem(window, "studio-spin-iconDiameter"); QVERIFY(diameter);
     auto *outline = visibleItem(window, "studio-spin-iconOutlineWidth"); QVERIFY(outline);
     QCOMPARE(diameter->property("displayText").toString(), QStringLiteral("100%"));

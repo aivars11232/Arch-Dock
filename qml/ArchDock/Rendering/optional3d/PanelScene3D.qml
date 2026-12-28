@@ -1496,6 +1496,7 @@ Item {
         const values = visual ? visual.tileSettings || ({}) : ({})
         const logicalSize = Math.max(1, Number(visual && visual.logicalSize || 52))
         const pictureScale = Math.max(0.25, Math.min(1.5, root.number(values, "iconTileIconScale", 100) / 100))
+            * Math.max(1, Math.min(120, root.number(values, "iconLogoSize", 95)) / 100)
         const halfSide = 0.72 * pictureScale
         const offsetX = 2 * root.number(values, "iconTileIconOffsetX", 0) / logicalSize
         const offsetY = -2 * root.number(values, "iconTileIconOffsetY", 0) / logicalSize

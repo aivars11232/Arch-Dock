@@ -1,5 +1,16 @@
 # Arch Dock current state
 
+## The icons' size in their places — 2026-12-28 (after 0.1.1-60)
+
+- **"Icon size in its place"** (Icons > Appearance, `iconLogoSize`, 25–120 %) makes
+  the icons larger or smaller while the panel stays as it is. It was "Logo size"
+  (55–100 %), whose name and place told nobody so. It stands right after "Size",
+  and both say what they do: `iconSize` is the room each icon has.
+- **As it comes nothing changes**: 95 % of a tile's inside, or of what one would
+  hold, 42 px of a size of 52. 120 % fills the whole room, never more
+  (`IconStyleResolver.resolve`). In 3D the glass bubble widens with an icon over
+  100 % (`PanelScene3D.bubbleFit`).
+
 ## Bug scan before 0.1.1-61 — 2026-12-28
 
 The changes since 0.1.1-60 and the parts earlier scans had read least were read
@@ -173,7 +184,7 @@ Round ten, corrected:
   All that such programs told of an application goes together, counted from the last
   (`OverlayModel::expire`).
 - **An application's own picture on a drive mounted later** is shown when the drive
-  comes (`localDrivesChanged`), as the panel's own pictures already were.
+  comes (`localDrivesChanged`). A panel's own picture is copied when it is chosen.
 - **Arch Dock did not start** where its data folder, or one above it, is a link to
   another place. That matters only while an interrupted restore waits to be put
   back (`ConfigurationBackup::recover`).

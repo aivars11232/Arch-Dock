@@ -5269,6 +5269,14 @@ void RendererCapabilityTest::tileBubblesPlacementAndOrbitRenderUnderRhi()
     QVERIFY(qAbs(deepest(plainValue(bubble->property("meshData")).toMap())
         - widest(plainValue(bubble->property("meshData")).toMap())) < 0.01);
     values.remove("iconTileIconScale");
+    // So does one drawn larger in its place (Icons > Appearance).
+    const auto bubbleWidth = [&]() { return widest(plainValue(bubble->property("meshData")).toMap()); };
+    values.insert("iconLogoSize", 100.0); scene->setProperty("tileValues", values);
+    QTRY_VERIFY(bubbleWidth() < 1.6);
+    const double usual = bubbleWidth();
+    values.insert("iconLogoSize", 120.0); scene->setProperty("tileValues", values);
+    QTRY_VERIFY(bubbleWidth() > 1.15 * usual);
+    values.remove("iconLogoSize");
     // The tile's glow wraps the bubble; no flat glowing card stands in it.
     values.insert("iconTileGlow", 0.2); scene->setProperty("tileValues", values);
     auto *bubbleGlow = renderer->findChild<QObject *>("mesh-tile-bubble-glow-0"); QVERIFY(bubbleGlow);
