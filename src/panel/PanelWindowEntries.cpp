@@ -713,6 +713,13 @@ QVariantMap PanelWindow::activateDockEntryOutcome(const QString &appId)
     switch (m_dockModel.activateApplicationOutcome(appId))
     {
     case DockModel::ActivationOutcome::LaunchRequested:
+        // A pinned file or folder is handed to its opener, which reports no
+        // start: the caller would wait for one until its call times out.
+        if (appId.startsWith(QStringLiteral("file:")))
+        {
+            result.insert(QStringLiteral("outcome"), QStringLiteral("succeeded"));
+            break;
+        }
         // KDE's launcher starts the program asynchronously. A D-Bus caller
         // gets its answer when the launcher reports (DockModel::launchFinished,
         // handled in the constructor): "succeeded" only for a start that

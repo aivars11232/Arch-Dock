@@ -106,6 +106,7 @@ PlasmoidItem {
     // each group's first icon stands, by group id.
     readonly property var barGroups: barScene ? barScene.barGroups : []
     readonly property var barSegments: barScene ? barScene.barSegments : []
+    readonly property string barRowSegment: barScene ? barScene.barRowSegment : ""
     readonly property real barIconGap: barScene ? Number(barScene.layoutGeometry.spacing || 0) : 0
     // How far the first icon stands inside the scene: the room a group first
     // along the bar keeps before it, so that the scene starts at the bar's

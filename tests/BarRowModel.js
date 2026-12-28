@@ -825,14 +825,13 @@
         // One plain row is called "main", and its segment's own name once it has
         // a neighbour: what was arranged goes on under the name it has now.
         {
-            const now = function(kept, segments, held) {
-                const root = { arrangedAs: kept.split(";"), dockApplet: segments ? { barSegments: segments } : null,
-                               Plasmoid: { configuration: { GroupOrder: held || "" } } }
+            const now = function(kept, segments, own) {
+                const root = { arrangedAs: kept.split(";"), dockApplet: segments ? { barSegments: segments, barRowSegment: own } : null }
                 root.segmentWas = new Function("root", "with (root) {" + source.match(/\n    readonly property string segmentWas: \{\n([\s\S]*?)\n    \}\n/)[1] + "\n}")(root)
                 root.nameNow = new Function("root", "with (root) { return function(token) {" + body("nameNow")[2] + "\n} }")(root)
                 return new Function("root", "with (root) { return " + source.match(/\n    readonly property var arrangement: (.*)\n/)[1] + " }")(root).join(";")
             }
-            const as = function(what, kept, segments, right, held) { const got = now(kept, segments, held); if (got !== right) wrong.push(what + ": " + got + " instead of " + right) }
+            const as = function(what, kept, segments, right, own) { const got = now(kept, segments, own); if (got !== right) wrong.push(what + ": " + got + " instead of " + right) }
             // (Qt's JavaScript does not find this one again as a const.)
             var row = "group:main;12;group:main~firefox;7"
             as("a second segment beside one that is not main", row, ["segment-1", "segment-2"], "group:segment-1;12;group:segment-1~firefox;7")

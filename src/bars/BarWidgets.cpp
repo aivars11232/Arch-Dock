@@ -201,14 +201,13 @@ BarArrangement reorderedGroups(const BarArrangement &kept, const QStringList &gr
             std::for_each(result.gaps.begin(), result.gaps.end(), rename);
         }
     }
-    const QStringList stood = sharedNames(kept.groups, groups);
-    const QStringList stand = sharedNames(groups, kept.groups);
-    if (kept.places.isEmpty() || stood == stand)
+    if (kept.places.isEmpty() || kept.groups.isEmpty() || groups == kept.groups)
         return result;
 
     const auto placeOf = [](const QString &group) { return QStringLiteral("group:") + group; };
     // What came to the bar after it was arranged stands after the rest, as
-    // the bar draws it; its place is named now, so it can change.
+    // the bar draws it; its place is named now, so it can change, and is known
+    // from that of a segment that goes.
     const auto name = [&result](const QString &place)
     {
         if (!result.places.contains(place))
@@ -224,6 +223,10 @@ BarArrangement reorderedGroups(const BarArrangement &kept, const QStringList &gr
         for (const QString &group : kept.groups)
             name(placeOf(group));
     }
+    const QStringList stood = sharedNames(kept.groups, groups);
+    const QStringList stand = sharedNames(groups, kept.groups);
+    if (stood == stand)
+        return result;
 
     QStringList standing;
     for (const QString &group : stand)

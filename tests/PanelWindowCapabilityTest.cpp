@@ -8454,6 +8454,9 @@ void PanelWindowCapabilityTest::folderRequestsValidatePanelAndChild()
     const auto children = native.value("entries").toList();
     QCOMPARE(children.size(), 2);
     QCOMPARE(window.dockFolderEntries(nativeId).size(), 2);
+    // Its click is answered at once: nothing reports the start of an opener.
+    QVERIFY(sourceText(QStringLiteral("src/panel/PanelWindowEntries.cpp")).simplified().contains(QStringLiteral(
+        "if (appId.startsWith(QStringLiteral(\"file:\"))) { result.insert(QStringLiteral(\"outcome\"), QStringLiteral(\"succeeded\")); break; }")));
     const QString documentId = children.first().toMap().value("id").toString();
     QCOMPARE(children.first().toMap().value("name").toString(), QStringLiteral("document.txt"));
     const QString unsafeId = children.last().toMap().value("id").toString();
@@ -22307,7 +22310,8 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
         QVERIFY(reader.hasMatch());
         QJSEngine script;
         const QJSValue read = script.evaluate(
-            QStringLiteral("(function(arrangement, Plasmoid) ") + reader.captured(1) + QStringLiteral(")"));
+            QStringLiteral("(function(arrangement, Plasmoid) { const nameNow = place => place; return (() => ")
+            + reader.captured(1) + QStringLiteral(")() })"));
         QVERIFY2(read.isCallable(), qPrintable(read.toString()));
         const QJSValue gaps = read.call({script.evaluate(QStringLiteral("['12', 'group:main', '14']")),
             script.evaluate(QStringLiteral("({ configuration: { AppletGaps: '12:30;group:main:140;14:0' } })"))});

@@ -1581,6 +1581,7 @@ TestCase {
         bar.barCuts = [part]
         compare(bar.barGroups.map(function(group) { return group.id }), ["main", part])
         compare(bar.barSegments, ["main"])
+        compare(bar.barRowSegment, "segment-1")
         // Its own name, with a look of its own.
         bar.barCuts = []
         bar.panelDefinition = definition(Object.assign({ segments: [Object.assign({}, segment, { background: "solid", color: "#223344" })] }, data.own || ({})))

@@ -2530,6 +2530,8 @@ Item {
     // called.
     readonly property var barSegments: segmentsShow
         ? segmentDefinitions.map(function(segment) { return String(segment.id || "main") }) : ["main"]
+    // And what the one segment is called that such a row is ("" with more).
+    readonly property string barRowSegment: segmentDefinitions.length === 1 ? String(segmentDefinitions[0].id || "main") : ""
     // One of them, from its icons in `rects` (those at `indices`, or all).
     // The one parted for a hilt also says where from its start the hilt's
     // middle is (`hiltAt`): half way between the icons either side of it, of

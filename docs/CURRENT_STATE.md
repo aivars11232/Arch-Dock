@@ -105,7 +105,7 @@ KNOWN_LIMITATIONS.md.
 
 ## Bug scan before 0.1.1-60 — 2026-12-28 (after 0.1.1-59)
 
-Ten rounds of reading, each finding checked by a second reader, corrected and
+Eleven rounds of reading, each finding checked by a second reader, corrected and
 given a test. The first five are in the sections above; what the later ones
 changed that is good to know:
 
@@ -115,7 +115,12 @@ changed that is good to know:
   `segmentWas`/`nameNow` in the bar's `main.qml` read what was arranged under
   the other name, `Bars::reorderedGroups` writes the segment's name before the
   segments change. What a segment that is gone left behind is never taken for
-  the row.
+  the row; which segment the row is, the dock tells (`barRowSegment`).
+- **Two bars on one edge**: each is told how long it can be beside the others
+  (`Bars::longestOnEdge`, `mostLong`), so the free room on it gives way before
+  its last widget is past its end.
+- **A spacer's length by its handle** is shown while it is dragged and set when
+  it is let go: a bar as long as what it holds moved away under the pointer.
 - **Plasma still loading its layout** answers scripts but has no panels and no
   desktops yet: `nativePanelExistence` and `discoverNativePanel` tell that from
   a lost panel, and a free panel is not removed meanwhile.

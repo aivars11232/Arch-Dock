@@ -657,9 +657,9 @@ ContainmentItem {
     readonly property string segmentWas: {
         const segments = dockApplet && dockApplet.barSegments ? dockApplet.barSegments : []
         const named = arrangedAs.filter(token => token.startsWith("group:")).map(token => token.slice(6).split("~")[0])
-        const held = String(Plasmoid.configuration.GroupOrder || "").split(";")
-        if (segments.length === 1 && held.length === 1 && held[0] !== String(segments[0]) && named.includes(held[0]))
-            return held[0]
+        const own = String(dockApplet && dockApplet.barRowSegment || "")
+        if (segments.length === 1 && own !== "" && own !== String(segments[0]) && named.includes(own))
+            return own
         return segments.length === 0 || named.includes(String(segments[0])) ? "" : named.find(name => !segments.includes(name)) || ""
     }
     // ("": the place of a segment that is gone and was called what the row is now.)
@@ -2128,7 +2128,7 @@ ContainmentItem {
             }
             Component.onCompleted: root.queueWidgetPlaces()
             Component.onDestruction: root.queueWidgetPlaces()
-            z: root.movingSlot === slot ? 10 : 0
+            z: root.movingSlot === slot || spacerAsked >= 0 ? 10 : 0
             // Edit mode: a widget is dragged along the bar, following the
             // pointer as on Plasma's panels, and stands where it is let go;
             // its own menu (the right button) stays.
@@ -2216,8 +2216,15 @@ ContainmentItem {
             // give it its own size (it then stops filling the bar), as on
             // Plasma's own panels.
             readonly property bool spacer: plasmaApplet !== null && root.spacerPlugins.includes(String(plasmaApplet.pluginName))
+            // (Shown while it is dragged and set when it is let go: a bar as long
+            // as what it holds would move away under the pointer meanwhile.)
+            property real spacerAsked: -1
+            readonly property real spacerPast: spacerAsked < 0 ? 0 : spacerAsked - (root.vertical ? height : width)
             Rectangle {
-                anchors.fill: parent
+                x: !root.vertical && root.flipped ? -slot.spacerPast : 0
+                y: root.vertical && root.flipped ? -slot.spacerPast : 0
+                width: parent.width + (root.vertical ? 0 : slot.spacerPast)
+                height: parent.height + (root.vertical ? slot.spacerPast : 0)
                 z: 999
                 visible: root.editing && slot.spacer
                 color: Qt.alpha(Kirigami.Theme.highlightColor, 0.25)
@@ -2230,8 +2237,8 @@ ContainmentItem {
                 visible: root.editing && slot.spacer
                 width: root.vertical ? parent.width : 10
                 height: root.vertical ? 10 : parent.height
-                x: root.vertical || root.flipped ? 0 : parent.width - width
-                y: root.vertical && !root.flipped ? parent.height - height : 0
+                x: root.vertical ? 0 : root.flipped ? -slot.spacerPast : parent.width - width + slot.spacerPast
+                y: !root.vertical ? 0 : root.flipped ? -slot.spacerPast : parent.height - height + slot.spacerPast
                 cursorShape: root.vertical ? Qt.SizeVerCursor : Qt.SizeHorCursor
                 property real startAlong: 0
                 property real startLength: 0
@@ -2240,8 +2247,14 @@ ContainmentItem {
                     startLength = root.vertical ? slot.height : slot.width
                 }
                 onPositionChanged: function(mouse) {
-                    const settings = slot.plasmaApplet.configuration
-                    const length = Math.max(4, Math.round(startLength + root.along(mapToItem(root, mouse.x, mouse.y)) - startAlong))
+                    slot.spacerAsked = Math.max(4, Math.round(startLength + root.along(mapToItem(root, mouse.x, mouse.y)) - startAlong))
+                }
+                onCanceled: slot.spacerAsked = -1
+                onReleased: {
+                    const settings = slot.plasmaApplet.configuration, length = slot.spacerAsked
+                    slot.spacerAsked = -1
+                    if (length < 0)
+                        return
                     if (slot.plasmaApplet.pluginName === "org.kde.latte.spacer") {
                         settings.lengthType = 0 // in pixels
                         settings.lengthPixels = length
@@ -2492,8 +2505,14 @@ ContainmentItem {
                 return
             }
             const slot = root.slotOf(applet)
-            if (slot)
-                slot.destroy()
+            if (!slot)
+                return
+            // What is dragged with it ends here: nothing tells of it later.
+            if (root.trayDrag && root.trayDrag.slot === slot)
+                root.trayDrag = null
+            if (root.slidingHilt)
+                root.letHiltGo()
+            slot.destroy()
         }
     }
     Connections {

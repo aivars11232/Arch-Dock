@@ -55,6 +55,10 @@ struct TakenEnds
 // the room left, down to nothing.
 QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap = 8, const TakenEnds &taken = {});
 
+// How long the bar `id` is there at most, if it may be `length` long and the
+// others stay as long as they are.
+int longestOnEdge(QList<BarRequest> bars, const QString &id, int length, int edgeLength, int gap = 8, const TakenEnds &taken = {});
+
 // How deep a bar set to `set` pixels is made for what stands on it, which asks
 // for `wanted`: no less than set, and no more than 1.7 times that, or 120
 // pixels (135 down a side) where that is more; `wider` times that for a look

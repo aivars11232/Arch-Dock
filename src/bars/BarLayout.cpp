@@ -82,6 +82,17 @@ QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap,
     return placed;
 }
 
+int longestOnEdge(QList<BarRequest> bars, const QString &id, int length, int edgeLength, int gap, const TakenEnds &taken)
+{
+    for (BarRequest &bar : bars)
+        if (bar.id == id)
+            bar.length = length;
+    for (const BarPlacement &placement : placeOnEdge(bars, edgeLength, gap, taken))
+        if (placement.id == id)
+            return placement.length;
+    return 0;
+}
+
 int grownThickness(int set, int wanted, bool vertical, double wider)
 {
     return std::max(set, std::min(wanted, int(std::max(set * 17 / 10, vertical ? 135 : 120) * std::clamp(wider, 1.0, 2.0))));

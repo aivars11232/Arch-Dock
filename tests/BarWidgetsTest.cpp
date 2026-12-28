@@ -235,6 +235,14 @@ private slots:
         QCOMPARE(reorderedGroups(left, list("b c"), QStringLiteral("2")).places, list("1 group:a 5 group:b"));
         // The segment called main back beside it, which went by that name meanwhile.
         QCOMPARE(reorderedGroups(left, list("main b"), QStringLiteral("2")).places.last(), QStringLiteral("group:b"));
+        // One that came after the bar was arranged stands after the rest, and
+        // stays there when the first one goes, and when that comes back.
+        const BarArrangement late{list("2 3"), list("group:main 3"), list("group:main:9"), list("main b")};
+        now = reorderedGroups(late, list("b"), QStringLiteral("2"));
+        QCOMPARE(now.places, list("group:main 3 group:b"));
+        now = reorderedGroups(now, list("main b"), QStringLiteral("2"));
+        QCOMPARE(now.places, list("group:main 3 group:b"));
+        QCOMPARE(now.gaps, late.gaps);
         // One called so itself is left alone.
         const BarArrangement own{list("1 2 3"), list("1 group:main 3"), {}, list("main")};
         QCOMPARE(reorderedGroups(own, list("main n"), QStringLiteral("2")).places, own.places);

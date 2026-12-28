@@ -6,6 +6,7 @@
 using ArchDock::Bars::BarPlacement;
 using ArchDock::Bars::BarRequest;
 using ArchDock::Bars::grownThickness;
+using ArchDock::Bars::longestOnEdge;
 using ArchDock::Bars::placeOnEdge;
 using ArchDock::Bars::takenAtCorners;
 using ArchDock::Bars::TakenEnds;
@@ -88,6 +89,19 @@ private slots:
         QCOMPARE(m.length, 184);
         for (const BarPlacement &placement : crowded)
             QVERIFY(placement.start >= 0 && placement.start + placement.length <= 1200);
+    }
+
+    // How long one may be beside the others, whatever its length is now: free
+    // room on it gives way to that before anything on it is past its end.
+    void aBarIsToldTheRoomTheOthersLeave()
+    {
+        const QList<BarRequest> two{bar("s", "start", 0, 1000), bar("e", "end", 0, 300)};
+        QCOMPARE(longestOnEdge(two, QStringLiteral("e"), 1000, 1920), 912);
+        QCOMPARE(longestOnEdge(two, QStringLiteral("e"), 500, 1920), 500);
+        QCOMPARE(longestOnEdge(two, QStringLiteral("s"), 1200, 1920), 1200);
+        QCOMPARE(longestOnEdge({bar("s", "start", 0, 500), bar("m", "center", 0, 40)}, QStringLiteral("m"), 1600, 1920), 1412);
+        QCOMPARE(longestOnEdge(two, QStringLiteral("e"), 1000, 1920, 8, {0, 60}), 852);
+        QCOMPARE(longestOnEdge(two, QStringLiteral("gone"), 1000, 1920), 0);
     }
 
     void takenEndsMoveOnlyBarsThatReachThem()
