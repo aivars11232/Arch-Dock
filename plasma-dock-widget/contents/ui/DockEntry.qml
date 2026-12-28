@@ -177,6 +177,8 @@ Item {
     property var panelEntries: function() { return root.parent ? root.parent.children : [] }
     // Whether their row closes on itself, as a ring's does.
     property var rowClosed: function() { return false }
+    // On a bar, its groups of icons and the way they run (FreeEntryPolicy.placeBefore).
+    property var barRow: function() { return null }
     // Told where an icon was let go: it, the icon it was let go beside, and the
     // one it stands before now ("" for the last place, null where its place
     // among them stays).
@@ -707,7 +709,7 @@ Item {
                         if (root.seated && typeof root.setSeat === "function")
                             root.setSeat("");
                         const before = FreeEntryPolicy.placeBefore(
-                            root.rowPlaces(), appId, String(target.entry.appId), point, root.rowClosed());
+                            root.rowPlaces(), appId, String(target.entry.appId), point, root.rowClosed(), root.barRow());
                         // (On a bar a widget may stand between the two.)
                         if (before !== null || (root.entry.isStatus !== true && root.entry.panelEntryId !== ""))
                             root.moveAmongParts(appId, String(target.entry.appId), before);

@@ -664,6 +664,7 @@ TestCase {
             rows.push({ tag: edge + "/same", edge: edge, first: ["fan", 4], second: ["fan", 4] })
             rows.push({ tag: edge + "/other", edge: edge, first: ["grid", 1], second: ["grid", 9] })
         }
+        rows.push({ tag: "free/same", edge: "free", first: ["grid", 4], second: ["grid", 4] })
         return rows
     }
     function test_edgeHostFollowsAnotherFolderWhileShown(data) {
@@ -688,6 +689,50 @@ TestCase {
                   host.width, host.height, host.mainItem.anchorAcross, icon.mapToGlobal(0, 0).x, icon.mapToGlobal(0, 0).y]))
         compare(host.visualParent, host.placementItem)
         host.closeFolder()
+    }
+    // The same on a free panel, in a window as large as the opening: the shown
+    // window goes with the folder, and holds all the children there.
+    function test_freeOpeningFollowsAnotherFolderWhileShown_data() {
+        return [{ tag: "along the dock", layout: "track" }, { tag: "fan", layout: "fan" }, { tag: "ring", layout: "ring" }]
+    }
+    function test_freeOpeningFollowsAnotherFolderWhileShown(data) {
+        const placed = sidePanelIcon("free")
+        const icon = placed.icon
+        icon.x += 150
+        const samples = function() {
+            const dock = Qt.point(icon.x + icon.width / 2, icon.y + icon.height / 2 + 150)
+            return Array.from({ length: 91 }, function(none, k) {
+                const a = -5 * Math.PI / 6 + 2 * Math.PI / 3 * k / 90
+                return { x: dock.x + 214 * Math.cos(a), y: dock.y + 214 * Math.sin(a), scale: 1 }
+            })
+        }
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: 48, reducedMotion: true, folderLayout: data.layout, trackSamples: samples,
+            outwardNormal: { x: 0, y: -1 }, snapshot: { status: "ready", appId: "one", entries: rows(4) }
+        })
+        const held = function() {
+            const folder = icon.mapToGlobal(icon.width / 2, icon.height / 2)
+            for (let index = 0; index < 4; ++index) {
+                const child = findChild(host.mainItem, "folder-child-" + index)
+                if (!child) return "no child " + index
+                const at = child.mapToItem(host.mainItem, 0, 0)
+                if (at.x < -0.5 || at.y < -0.5 || at.x + child.width > host.width + 0.5 || at.y + child.height > host.height + 0.5)
+                    return "child " + index + " " + JSON.stringify([at.x, at.y, host.x, host.y, host.width, host.height])
+                const centre = child.mapToGlobal(child.width / 2, child.height / 2)
+                if (Math.hypot(centre.x - folder.x, centre.y - folder.y) > 420) return "far from its folder"
+            }
+            return ""
+        }
+        verify(host.openFolder())
+        tryCompare(host, "visible", true)
+        tryVerify(function() { return held() === "" }, 3000, held())
+        icon.x -= 300
+        host.snapshot = { status: "ready", appId: "two", entries: rows(4) }
+        verify(host.openFolder())
+        verify(host.visible, "the window was never hidden")
+        tryVerify(function() { return held() === "" }, 3000, data.tag + ": the shown window goes to the new folder, " + held())
+        host.mainItem.dismissRequested()
+        tryCompare(host, "visible", false)
     }
     // An edge host's folder icon at its edge of the screen, or in the
     // screen's middle facing up for a free panel.

@@ -705,6 +705,10 @@ PlasmaCore.Dialog {
         const top = Math.max(area.y, bounds.y - margin)
         const right = Math.min(area.x + area.width, bounds.x + bounds.width + margin)
         const bottom = Math.min(area.y + area.height, bounds.y + bounds.height + margin)
+        // Plasma places a window that is already shown again only when its size
+        // or its attachment changes: one still shown for the folder clicked
+        // before is attached anew, so that it opens on this one.
+        if (visible) visualParent = null
         windowSize = Qt.size(Math.max(1, Math.floor(right - left)), Math.max(1, Math.floor(bottom - top)))
         // Against the top of an attachment centred under the window's bottom
         // edge: the window's top-left lands on (left, top). The attachment is

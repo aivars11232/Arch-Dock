@@ -67,8 +67,10 @@ its own thickness already sets.
   of the dock's. The power button is one, and the others come out of it.
 - **A widget or a spacer between two icons** parts the dock's row there: the
   bar's own config has `group:<segment>~<icon>` in its `Arrangement`, "before
-  that icon" (`FreeEntryPolicy.partHeads`, `LayoutEngine.partedRow`). An icon
-  that is gone lets the widget stand at the group's end.
+  that icon" (`FreeEntryPolicy.partHeads`, `LayoutEngine.partedRow`). While
+  that icon is gone, by another profile for instance, the next one takes its
+  place, and the config keeps which it was (`HeadsAway`); with none left the
+  widget stands at the group's end.
 - **An empty dock among a bar's widgets takes no room** (`barEmptyRoom`), and a
   group of icons that rests closed stays open where its look draws no band to
   open it by.

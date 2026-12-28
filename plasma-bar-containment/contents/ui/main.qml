@@ -90,7 +90,8 @@ ContainmentItem {
     // With the icon it started with gone from its segment, or put among those
     // before it (an application that was pinned), a part starts with the next
     // in it. One whose icon is gone and that has none left waits for it to come
-    // back.
+    // back; one that has starts with it again once it is back where it was, as
+    // when a profile without it was shown for a while.
     function followIcons() {
         const stand = {}, all = [], segment = part => String(part).split("~")[0]
         const within = (stood, part) => Object.keys(stood).filter(one => segment(one) === segment(part)).reduce((icons, one) => icons.concat(stood[one]), [])
@@ -113,37 +114,69 @@ ContainmentItem {
             return JSON.stringify(last)
         }
         const heads = {}, dragged = headsWanted !== null && behind(headsWanted.stood) !== behind(stand)
+        const away = dragged ? {} : root.headsAway()
         if (dragged) {
             Object.assign(heads, headsWanted.heads)
             headsWanted = null
         }
         for (const part of groupCuts) {
             const stood = iconsStood[part] || []
-            if (part in heads || !stood.length)
+            if (part in heads)
                 continue
             const now = within(stand, part), before = within(iconsStood, part)
+            const next = part in stand ? stand[part][0] : stood.find(icon => now.includes(icon))
+            if (part in away && now.includes(away[part])) {
+                const back = now.slice(now.indexOf(away[part]), next === undefined ? now.length : now.indexOf(next))
+                if (back.length && !back.some(icon => before.includes(icon)))
+                    heads[part] = away[part]
+                delete away[part]
+                if (part in heads)
+                    continue
+            }
+            if (!stood.length)
+                continue
             if (!(part in stand)) {
-                const next = stood.find(icon => now.includes(icon))
-                if (next !== undefined)
+                if (next !== undefined) {
                     heads[part] = next
+                    if (!(part in away))
+                        away[part] = decodeURIComponent(part.slice(part.indexOf("~") + 1))
+                }
             } else if (!dragged && before.slice(0, before.indexOf(stood[0])).some(icon => now.indexOf(icon) > now.indexOf(stood[0]))) {
                 heads[part] = stood.slice(1).find(icon => now.includes(icon)) || ""
+                delete away[part]
             }
         }
         iconsStood = stand
-        startParts(heads)
+        startParts(heads, away)
+    }
+    // The icons parts are to start with again, by the part that starts with
+    // another meanwhile, as kept in the bar's settings ("<part>=<icon>").
+    function headsAway() {
+        const away = {}
+        for (const one of String(Plasmoid.configuration.HeadsAway || "").split(";").filter(one => one.includes("=")))
+            away[one.slice(0, one.lastIndexOf("="))] = decodeURIComponent(one.slice(one.lastIndexOf("=") + 1))
+        return away
     }
     // Lets parts start with other icons ({ <part>: <icon> }), "" for one that
-    // has none any more and is let go.
-    function startParts(heads) {
+    // has none any more and is let go. `away`: the icons they are to start with
+    // again; what is arranged by hand forgets them.
+    function startParts(heads, away = {}) {
         const named = place => {
             const part = place.slice(6)
             return !place.startsWith("group:") || !(part in heads) ? place
                 : heads[part] === "" ? "" : "group:" + part.split("~")[0] + "~" + encodeURIComponent(heads[part])
         }
         const places = arrangement.map(named).filter((place, k, all) => place !== "" && all.indexOf(place) === k)
-        if (places.join(";") === arrangement.join(";"))
+        const kept = Object.keys(away).map(part => [named("group:" + part), encodeURIComponent(away[part])])
+            .filter(one => places.includes(one[0])).map(one => one[0].slice(6) + "=" + one[1]).join(";")
+        const changed = kept !== String(Plasmoid.configuration.HeadsAway || "")
+        if (changed)
+            Plasmoid.configuration.HeadsAway = kept
+        if (places.join(";") === arrangement.join(";")) {
+            if (changed)
+                Plasmoid.configuration.writeConfig()
             return
+        }
         const gaps = String(Plasmoid.configuration.AppletGaps || "").split(";").filter(gap => gap.length > 0)
             .map(gap => [named(gap.slice(0, gap.lastIndexOf(":"))), gap.slice(gap.lastIndexOf(":"))]).filter(gap => gap[0] !== "")
         Plasmoid.configuration.AppletGaps = gaps.map(gap => gap.join("")).join(";")
@@ -372,8 +405,10 @@ ContainmentItem {
     function letTraySymbolGo() {
         const drag = root.trayDrag
         root.trayDrag = null
-        if (drag.order.join(";") !== drag.before.join(";"))
+        if (drag.order.join(";") !== drag.before.join(";")) {
             Plasmoid.configuration.TrayOrder = TrayOrder.kept(drag.order, root.trayAsked).join(";")
+            Plasmoid.configuration.writeConfig()
+        }
         root.queueWidgetPlaces()
     }
     // The tray makes its icons anew when a notification comes or one is hidden:
@@ -2960,6 +2995,7 @@ ContainmentItem {
         const gapsBefore = passed ? String(Plasmoid.configuration.AppletGaps || "") : entries.join(";")
         Plasmoid.configuration.Arrangement = tokens.join(";")
         Plasmoid.configuration.AppletGaps = entries.join(";")
+        Plasmoid.configuration.HeadsAway = ""
         Plasmoid.configuration.writeConfig()
         if (!Plasmoid.corona || typeof Plasmoid.corona.moveWidget !== "function")
             return

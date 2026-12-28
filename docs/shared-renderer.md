@@ -920,9 +920,9 @@ popup is attached to an item on the folder icon, placed once from the
 popup's size when it opens, so the anchor lands on the folder. An edge
 panel's or a bar's popup is laid out first (`FolderExpansion.layOut()`: a
 hidden window draws no frame, so its Column still had the last folder's
-height), and a popup still shown for another folder is placed again on the
-new one (its `visualParent` set anew); a free panel's Grid popup is measured
-as before. The item is twice as
+height); a free panel's Grid popup is measured as before. A popup or
+window still shown for another folder is placed again on the new one, on
+every panel (its `visualParent` set anew). The item is twice as
 long as the popup across its side: `PlasmaQuick::Dialog::popupPosition` moves
 an `AppletPopup` to the middle of the screen when that middle lies inside the
 popup and the attachment is narrow (it compares the distance with half the

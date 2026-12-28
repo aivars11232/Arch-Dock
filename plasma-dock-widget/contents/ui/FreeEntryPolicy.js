@@ -66,11 +66,15 @@ function actionAppId(entries, appId) {
 // those that change, "" for one left without icons. `parts` are the groups as
 // the bar has them, { id, icons }, a part's id "<segment>~<icon>"; `beforeId` is
 // the icon it goes before, "" for the last place, null where the row's order
-// stays. (One out of the decoration's seat was in none of them.)
+// stays. (One out of the decoration's seat was in none of them.) Let go beside
+// one of another segment it goes to the end of its own that is nearer.
 function partHeads(parts, movedId, targetId, beforeId) {
     const from = parts.findIndex(part => (part.icons || []).includes(movedId));
-    const to = parts.findIndex(part => (part.icons || []).includes(targetId));
+    let to = parts.findIndex(part => (part.icons || []).includes(targetId));
     const segment = part => String(part.id).split("~")[0];
+    if (beforeId !== null && from >= 0 && to >= 0 && segment(parts[from]) !== segment(parts[to]))
+        to = parts.reduce((last, part, k) => segment(part) === segment(parts[from])
+            && (beforeId === "" ? (part.icons || []).length > 0 : (part.icons || []).includes(beforeId)) ? k : last, -1);
     if (to < 0 || (beforeId === null && (from < 0 || from === to)) || (from >= 0 && segment(parts[from]) !== segment(parts[to])))
         return {};
     const heads = {};
@@ -96,8 +100,11 @@ function partHeads(parts, movedId, targetId, beforeId) {
 // drawn, so a row along a side edge, turned, curved or run from right to left
 // comes out the same. On a `closed` path the last and the first entry are
 // neighbours. An entry in the decoration's seat is not in the row, and an icon
-// moves within its own segment, among the entries that can be moved.
-function placeBefore(row, movedId, targetId, point, closed) {
+// moves within its own segment, among the entries that can be moved. `bar` is a
+// bar's row, { parts, way }: its groups of icons as `partHeads` has them, which
+// may stand along it in any order, so that only those of the target's own tell
+// the direction, and for one alone the way the bar's icons run.
+function placeBefore(row, movedId, targetId, point, closed, bar) {
     const drawn = row.filter(entry => entry.shown && !entry.seated);
     const order = row.filter(entry => !entry.seated && entry.id !== movedId);
     const moved = row.find(entry => entry.id === movedId);
@@ -108,13 +115,15 @@ function placeBefore(row, movedId, targetId, point, closed) {
 
     const target = drawn[near];
     const wraps = closed && drawn.length > 2;
+    const part = entry => bar ? bar.parts.findIndex(group => (group.icons || []).includes(entry.id)) : 0;
     // The way from the target to the entry drawn `step` places on, shorter the
     // farther off that one stands: where a grid breaks into its next row, or
     // an open path's travel has carried the first icon round behind the last,
     // the neighbour at the target's side tells the row's direction. Nothing
     // past the row's ends.
     function way(step) {
-        const other = drawn[wraps ? (near + step + drawn.length) % drawn.length : near + step];
+        const drawnThere = drawn[wraps ? (near + step + drawn.length) % drawn.length : near + step];
+        const other = drawnThere && part(drawnThere) === part(target) ? drawnThere : null;
         const x = other ? other.x - target.x : 0;
         const y = other ? other.y - target.y : 0;
         const square = x * x + y * y || 1;
@@ -122,8 +131,10 @@ function placeBefore(row, movedId, targetId, point, closed) {
     }
     const next = way(1);
     const previous = way(-1);
-    const past = (point.x - target.x) * (next.x - previous.x)
-        + (point.y - target.y) * (next.y - previous.y) > 0;
+    let along = { x: next.x - previous.x, y: next.y - previous.y };
+    if (bar && along.x === 0 && along.y === 0)
+        along = bar.way;
+    const past = (point.x - target.x) * along.x + (point.y - target.y) * along.y > 0;
 
     const place = past ? at + 1 : at;
     // The place it stands at already.

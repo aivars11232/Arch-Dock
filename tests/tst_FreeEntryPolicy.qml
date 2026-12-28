@@ -131,7 +131,9 @@ TestCase {
             { tag: "to the end of those before", moved: "a", target: "c", before: "d", heads: ({}) },
             { tag: "the first behind it to the last place", moved: "d", target: "f", before: "", heads: { "main~d": "e" } },
             { tag: "the only one of its part", moved: "g", target: "a", before: "a", heads: { "main~g": "" } },
-            { tag: "to another segment", moved: "a", target: "x", before: "x", heads: ({}) },
+            { tag: "beside another segment, to the end of its own", moved: "d", target: "x", before: "", heads: { "main~d": "e" } },
+            { tag: "beside the segment before, to the front of its own", moved: "y", target: "g", before: "x", heads: { "other~y": "z" } },
+            { tag: "nowhere new beside another segment", moved: "a", target: "x", before: null, heads: ({}) },
             { tag: "out of the seat to the front of those behind", moved: "s", target: "d", before: "d", heads: { "main~d": "s" } },
             { tag: "out of the seat to the last place", moved: "s", target: "f", before: "", heads: ({}) },
             { tag: "out of the seat, let go nowhere new", moved: "s", target: "d", before: null, heads: ({}) }
@@ -139,7 +141,7 @@ TestCase {
     }
     function test_iconPassesWhatStandsBetweenABarsIcons(data) {
         const parts = [{ id: "main", icons: ["a", "b", "c"] }, { id: "main~d", icons: ["d", "e", "f"] }, { id: "main~g", icons: ["g"] },
-                       { id: "other", icons: ["x"] }];
+                       { id: "other", icons: ["x"] }, { id: "other~y", icons: ["y", "z"] }];
         compare(JSON.stringify(FreeEntryPolicy.partHeads(parts, data.moved, data.target, data.before)), JSON.stringify(data.heads));
     }
 
@@ -171,6 +173,32 @@ TestCase {
         compare(put("C", "D", 2.8), null);
         compare(put("D", "C", 2.3), null, "the last icon at the end already");
         compare(put("A", "unknown", 1), null);
+    }
+
+    // On a bar a part of the icons can have been taken past the others: those
+    // beside it there are not its neighbours in their order.
+    function test_iconLandsBesideAPartTakenPastTheOthers_data() {
+        return [
+            { tag: "alone", icons: ["C"], way: { x: 1, y: 0 }, before: "C", after: "" },
+            { tag: "alone, on a side edge", icons: ["C"], way: { x: 0, y: 1 }, before: "C", after: "" },
+            { tag: "alone, the icons running back", icons: ["C"], way: { x: -1, y: 0 }, before: "C", after: "" },
+            { tag: "of two", icons: ["C", "D"], way: { x: 1, y: 0 }, before: "C", after: "D" }
+        ];
+    }
+    function test_iconLandsBesideAPartTakenPastTheOthers(data) {
+        // C, or C and D, then a widget, then A and B.
+        const row = rowAlong(2 + data.icons.length, data.way);
+        for (const entry of row) {
+            const at = 100 * (data.icons.includes(entry.id) ? data.icons.indexOf(entry.id) : row.indexOf(entry) + 3);
+            entry.x = at * data.way.x;
+            entry.y = at * data.way.y;
+        }
+        const bar = { parts: [{ id: "main", icons: ["A", "B"] }, { id: "main~C", icons: data.icons }], way: data.way };
+        function put(at) {
+            return FreeEntryPolicy.placeBefore(row, "A", "C", { x: at * data.way.x, y: at * data.way.y }, false, bar);
+        }
+        compare(put(-30), data.before, "on its near side");
+        compare(put(30), data.after, "on its far side");
     }
 
     // Round a ring the last and the first icon are neighbours.

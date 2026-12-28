@@ -701,17 +701,19 @@ PlasmoidItem {
         holdPlasmaPanelDrops()
         desktopContainer = findDesktopContainer()
     }
-    // The desktop's container holding this widget, null in a panel.
+    // The desktop's container holding this widget, null in a panel. (That it has
+    // an edit frame of its own is asked here: the frame's setting read where it
+    // is held would come round to itself.)
     property Item desktopContainer: null
     function findDesktopContainer() {
         let container = root.parent
         while (container && !(container.applet && container.layout && container.applet.plasmoid
                && container.applet.plasmoid.id === Plasmoid.id))
             container = container.parent
-        return container || null
+        return container && container.editModeCondition !== undefined ? container : null
     }
     DesktopFrameHold {
-        target: root.desktopContainer && root.desktopContainer.editModeCondition !== undefined ? root.desktopContainer : null
+        target: root.desktopContainer
         plasmaEditMode: root.plasmaEditMode
     }
     Connections {
@@ -2937,6 +2939,10 @@ PlasmoidItem {
             rowClosed: function() {
                 return root.activeDockRepresentation !== null
                     && root.activeDockRepresentation.scene.trackWindow.closed === true
+            }
+            barRow: function() {
+                const on = root.barRunsBack ? -1 : 1
+                return root.barScene ? { parts: root.barGroups, way: root.barScene.barVertical ? { x: 0, y: on } : { x: on, y: 0 } } : null
             }
             appearance: root.configuration.appearance
             showReflection: root.configuration.showReflections

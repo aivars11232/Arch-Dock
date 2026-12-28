@@ -209,6 +209,7 @@ Window {
                     anchors.centerIn: parent
                     width: drawn.large
                     height: width
+                    roundToIconSize: false
                     visible: line.plain
                     source: line.row.icon
                 }

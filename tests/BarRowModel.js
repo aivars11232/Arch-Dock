@@ -622,7 +622,7 @@
             const root = { vertical: false, flipped: false, glassed: true, glass: "together", glassRoom: 8, glassBetween: 4, glassAcross: 3, glassDeep: 30, editStrip: 0,
                            alonePlugins: ["org.kde.plasma.systemtray", "bell"], bellPlugin: "bell", trayExpander: { parent: endCap, visible: true },
                            trayShifts: [], trayPartGap: 20, trayAsked: [], trayDrag: null, queueWidgetPlaces: () => {} }
-            const Plasmoid = { configuration: {} }
+            const Plasmoid = { configuration: { writeConfig: () => { Plasmoid.written = Plasmoid.configuration.TrayOrder } } }
             const trayShift = { createObject: (item, own) => Object.assign({ x: 0, y: 0 }, own) }
             root.pushWidgetPlaces = () => root.partTray()
             for (const name of ["rowStandsBack", "glassPlaces", "glassParts", "trayCells", "trayParts", "partTray", "along",
@@ -695,7 +695,7 @@
             root.dragTraySymbol({ x: 95, y: 5 })
             is("on its way", standing(), "85 0 40 120 160")
             root.letTraySymbolGo()
-            is("the order it is let go in", Plasmoid.configuration.TrayOrder, "b;b#2;a;c")
+            is("the order it is let go in", Plasmoid.written, "b;b#2;a;c")
             root.trayAsked = Plasmoid.configuration.TrayOrder.split(";")
             root.partTray()
             is("let go", standing(), "80 0 40 120 160")
@@ -760,7 +760,7 @@
         {
             // (`wanted`: dragged before that icon; `between`: how they stand on the way there.)
             const follow = function(before, after, cuts, wanted, given, between) {
-                const root = { iconsStood: {}, headsWanted: null, groupCuts: cuts, startParts: heads => { root.heads = heads } }
+                const root = { iconsStood: {}, headsWanted: null, groupCuts: cuts, headsAway: () => ({}), startParts: heads => { root.heads = heads } }
                 const run = new Function("root", "with (root) { return function() {" + body("followIcons")[2] + "\n} }")(root)
                 for (const stood of between ? [before, between, after] : [before, after]) {
                     root.dockGroups = Object.keys(stood).map(id => ({ id: id, icons: stood[id] }))
@@ -784,6 +784,43 @@
                 { m: ["a", "s"], "m~b": ["b", "c"] }), "{}")
             meant("one more before it", follow({ m: ["p"], "m~x": ["x", "y"] }, { m: ["p", "n"], "m~x": ["x", "y"] }, ["m~x"]), "{}")
             meant("gone with none left", follow({ m: ["p"], "m~x": ["x"] }, { m: ["p"] }, ["m~x"]), "{}")
+            // Back where it was, as when a profile without it was shown for a
+            // while, it is the one its part starts with again; `moved`: by hand
+            // meanwhile. The icons of each step, "|" where the widgets stand.
+            const through = function(steps, moved) {
+                const settings = { Arrangement: "group:m;9;group:m~c", AppletGaps: "", writeConfig: () => {} }, seen = []
+                const root = { iconsStood: {}, headsWanted: null }
+                Object.defineProperty(root, "arrangement", { get: () => settings.Arrangement.split(";") })
+                Object.defineProperty(root, "groupCuts", { get: () => root.arrangement.filter(token => token.includes("~")).map(token => token.slice(6)) })
+                for (const name of ["followIcons", "headsAway", "startParts"])
+                    root[name] = new Function("root", "Plasmoid", "with (root) { return function(" + body(name)[1] + ") {" + body(name)[2] + "\n} }")(root, { configuration: settings })
+                const lay = function(icons) {
+                    const groups = [{ id: "m", icons: [] }]
+                    for (const icon of icons) {
+                        if (root.groupCuts.includes("m~" + icon)) groups.push({ id: "m~" + icon, icons: [] })
+                        groups[groups.length - 1].icons.push(icon)
+                    }
+                    root.dockGroups = groups
+                }
+                for (const [k, icons] of steps.entries()) {
+                    if (k === moved) root.startParts({})
+                    // (The dock tells its groups again once a part has another name.)
+                    for (let again = 0; again < 2; ++again) {
+                        lay(icons)
+                        root.followIcons()
+                    }
+                    lay(icons)
+                    seen.push(root.dockGroups.map(group => group.icons.join("")).join("|"))
+                }
+                return seen.join(" ") + (settings.HeadsAway ? " " + settings.HeadsAway : "")
+            }
+            meant("away and back", through(["abcd", "abd", "abcd"]), "ab|cd ab|d ab|cd")
+            meant("away still", through(["abcd", "abd"]), "ab|cd ab|d m~d=c")
+            meant("two away, and back", through(["abcde", "abde", "abe", "abcde"]), "ab|cde ab|de ab|e ab|cde")
+            meant("all of them away and back", through(["abcd", "ab", "abcd"]), "ab|cd ab ab|cd")
+            meant("back elsewhere", through(["abcd", "abd", "abdc", "abcd"]), "ab|cd ab|d ab|dc abc|d")
+            meant("back in front of others", through(["abcd", "abd", "cabd"]), "ab|cd ab|d cab|d")
+            meant("arranged by hand meanwhile", through(["abcd", "abd", "abcd"], 2), "ab|cd ab|d abc|d")
         }
         // A group without icons that comes first stays first.
         const empty = bar(1920, "group:e;3;6", "6:200", [time, { token: "6", ownAlong: 100 }])

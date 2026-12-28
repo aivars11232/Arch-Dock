@@ -148,7 +148,7 @@ PlasmaCore.Dialog {
         // Plasma places a popup that is already shown again only when its
         // size or its attachment item changes, not when that item moves: a
         // popup still shown for the folder clicked before is placed on this one.
-        if (edgeHeld && visible) {
+        if (visible) {
             visualParent = null
             visualParent = Qt.binding(function() { return root.placementItem })
         }

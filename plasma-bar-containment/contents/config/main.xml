@@ -27,6 +27,12 @@
         <entry name="Arrangement" type="String">
             <default></default>
         </entry>
+        <!-- The icons that parts of a group start with again once they are
+             back, for those that start with their next one meanwhile:
+             "<part>=<icon>" joined by ";", as in the Arrangement. -->
+        <entry name="HeadsAway" type="String">
+            <default></default>
+        </entry>
         <!-- The system tray's symbols in the order they were dragged to: their
              items' ids joined by ";" (TrayOrder.js). What it does not name
              stands where Plasma has it. -->

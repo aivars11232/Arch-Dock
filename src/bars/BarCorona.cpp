@@ -39,7 +39,7 @@ constexpr const char *ButtonColoursGroup = "ArchDockColours";
 // How a bar's buttons move and the order its tray's symbols were dragged to, as
 // its settings name them (its main.xml): kept with a bar taken away as its
 // arrangement is.
-constexpr const char *KeptSettings[] = {"ButtonHover", "ButtonClick", "ButtonOpening", "ButtonSpeed", "TrayOrder"};
+constexpr const char *KeptSettings[] = {"ButtonHover", "ButtonClick", "ButtonOpening", "ButtonSpeed", "TrayOrder", "HeadsAway"};
 
 // Takes a widget off its bar. For one that is not installed Plasma shows a
 // sign, to which its own way of taking a widget off does nothing.
