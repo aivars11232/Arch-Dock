@@ -62,11 +62,13 @@ PlasmaCore.Dialog {
     // dock; the dock's outer curve, a function returning { x, y, scale }
     // samples in the icon's parent's coordinates, the folder facing the
     // middle one, `extra` pixels further out than the dock's own step when
-    // given; and the centres of the dock's other icons there.
+    // given; and the centres of the dock's other icons there, each as large as
+    // the clicked folder's square, whatever size the children have.
     property Item folderItem: null
     property var outwardNormal: ({ x: 0, y: -1 })
     property var trackSamples: null
     property var obstacles: null
+    readonly property real dockIconSize: folderItem && folderItem.width > 0 ? folderItem.width : iconSize
     // A function returning where a shape opens from on a 3D panel, { start,
     // direction } in the icon's parent's coordinates: the platform's edge
     // beside the folder and the way out of the platform there; null opens
@@ -210,7 +212,7 @@ PlasmaCore.Dialog {
                 bodyRise: iconSize / 2 + content.standLayout.above,
                 gap: 6, count: content.entries.length, fanOpening: fanOpening,
                 ringSize: ringSize, panelRadius: plane.radius,
-                obstacles: others, planeObstacles: plane.icons || [], obstacleSize: iconSize,
+                obstacles: others, planeObstacles: plane.icons || [], obstacleSize: dockIconSize,
                 keepOut: keep, keepOutMargin: keepOutMargin, avoid: avoid, screen: area, screenMargin: margin,
                 outlineMargin: outlineStyle.lineWidth / 2 + outlineStyle.blur, outlineWidth: outlineStyle.lineWidth,
                 standsOnPath: ["fan", "arc", "ring"].includes(folderLayout),
@@ -318,6 +320,8 @@ PlasmaCore.Dialog {
         // the dock, the folder and the screen now.
         const scene = folderItem.parent
         const toScreen = screenMapping(scene)
+        const unit = toScreen(0, 0), across = toScreen(1, 0)
+        const dockIconSeen = dockIconSize * Math.hypot(across.x - unit.x, across.y - unit.y)
         const centre = folderItem.mapToGlobal(folderItem.width / 2, folderItem.height / 2)
         const screen = folderItem.Screen
         const area = { x: screen.virtualX, y: screen.virtualY, width: screen.width, height: screen.height }
@@ -430,7 +434,7 @@ PlasmaCore.Dialog {
                 const parts = boxes(place)
                 if (parts.some(overOther)) return false
                 if (!hugging) {
-                    const reach = iconSize / 2 + 4
+                    const reach = dockIconSeen / 2 + 4
                     return parts.every(function(box) {
                         return others.every(function(icon) {
                             return box.x >= icon.x + reach || box.x + box.width <= icon.x - reach
@@ -648,6 +652,8 @@ PlasmaCore.Dialog {
                     facing = { x: preferred, y: 0 }
                     fromEdge = true
                 }
+                // Opened from the dock's side it may meet the folder itself, too.
+                const icons = others.concat([{ x: centre.x, y: centre.y }])
                 const build = function(from, way) {
                     return LayoutEngine.folderShape(folderLayout, {
                         folder: from, outward: way || facing, fromEdge: fromEdge,
@@ -656,7 +662,7 @@ PlasmaCore.Dialog {
                         bodyRise: iconSize / 2 + content.standLayout.above,
                         gap: 6, count: content.entries.length, fanOpening: fanOpening,
                         ringSize: ringSize, panelRadius: panelRadius,
-                        obstacles: others, obstacleSize: iconSize, avoid: avoid, screen: area, screenMargin: margin,
+                        obstacles: icons, obstacleSize: dockIconSeen, avoid: avoid, screen: area, screenMargin: margin,
                         // A 3D panel's platform as drawn, and its icons with
                         // their stands, are kept clear of here too.
                         keepOut: keep, keepOutMargin: keepOutMargin,

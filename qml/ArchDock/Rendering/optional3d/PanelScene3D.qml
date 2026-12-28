@@ -5308,7 +5308,7 @@ Item {
                 model: [
                     { axis: "x", color: "#ff5a5a", turn: Qt.vector3d(0, 90, 0) },
                     { axis: "y", color: "#7be37b", turn: Qt.vector3d(90, 0, 0) },
-                    { axis: "view", color: "#f4f8fb", turn: Qt.vector3d(0, 0, 0) }
+                    { axis: "view", color: "#f4f8fb" }
                 ]
                 delegate: Node {
                     id: ring
@@ -5316,8 +5316,7 @@ Item {
                     visible: root.gizmoMode === "rotate"
                     readonly property real radius: root.gizmoLength * (modelData.axis === "view" ? 1.15 : 0.9)
                     // The view ring always faces the camera.
-                    rotation: modelData.axis === "view" ? camera.sceneRotation : Qt.quaternion(1, 0, 0, 0)
-                    eulerRotation: modelData.axis === "view" ? Qt.vector3d(0, 0, 0) : modelData.turn
+                    rotation: modelData.axis === "view" ? camera.sceneRotation : Quaternion.fromEulerAngles(modelData.turn)
                     Repeater3D {
                         model: 32
                         delegate: Model {

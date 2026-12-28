@@ -573,6 +573,7 @@ TestCase {
             collapseMechanism: "collapse-radial", bakedTilt: 9,
             scene3DCameraPitch: -35, scene3DCameraYaw: 40,
             scene3DThickness: 2, scene3DIconElevation: 1,
+            scene3DKeyLight: 3, scene3DFillLight: 2,
             rendererTier: "baked2.5d", iconSize: 52, spacing: 10
         });
         const session = EditorModel.load(source);
@@ -631,10 +632,30 @@ TestCase {
         });
         compare(small.layoutRadius, 96);
 
+        // Lit as a panel on the desktop is, whatever the panel's own lights
+        // and the look's file say, unless the theme's style sets them.
+        compare(energy.scene3DKeyLight, 1);
+        compare(energy.scene3DFillLight, 0.4);
+        compare(EditorModel.rendererThemeCandidate(session, { id: "bright", panelStyle: { scene3DKeyLight: 2 } })
+                .scene3DKeyLight, 2);
+
         // The panel's own draft and the session are untouched.
         compare(EditorModel.panelValue(session, "layoutAngle", 0), 30);
         compare(EditorModel.rendererCandidate(session).layoutRadius, 300);
         compare(EditorModel.rendererCandidate(session).panelRotationMode, "clockwise");
+    }
+
+    // An edge panel in 3D is not offered its two lights: the preview lights it
+    // as the desktop does all the same, and a panel that has them set by them.
+    function test_previewIsLitAsTheDesktop() {
+        const plain = EditorModel.rendererCandidate(EditorModel.load(snapshot("bottom", 3)));
+        compare(plain.scene3DKeyLight, 1);
+        compare(plain.scene3DFillLight, 0.4);
+        const source = snapshot("free-8", 4);
+        Object.assign(source.panelValues, { scene3DKeyLight: 0, scene3DFillLight: 1.5 });
+        const lit = EditorModel.rendererCandidate(EditorModel.load(source));
+        compare(lit.scene3DKeyLight, 0);
+        compare(lit.scene3DFillLight, 1.5);
     }
 
     function test_unknownClientKeysCannotEnterTheCandidate() {

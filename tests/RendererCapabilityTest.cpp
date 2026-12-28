@@ -3044,6 +3044,24 @@ private slots:
         // Rotate: the white ring turns the view.
         renderer->setProperty("gizmoMode", QStringLiteral("rotate"));
         QTest::qWait(150);
+        if (const QString evidence = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR"); !evidence.isEmpty())
+            QVERIFY(QDir().mkpath(evidence) && window.grabWindow().save(evidence + QStringLiteral("/rings.png")));
+        // The red ring stands across X, the green one across Y and the white
+        // one faces the viewer.
+        const auto ringTurn = [&](const char *axis) {
+            // Its first piece as it stands, without that piece's own quarter turn.
+            const QObject *piece = renderer->findChild<QObject *>(QStringLiteral("gizmo-rotate-%1-0").arg(QLatin1String(axis)));
+            return piece ? piece->property("sceneRotation").value<QQuaternion>() * QQuaternion::fromEulerAngles(0, 0, -90)
+                         : QQuaternion(0, 0, 0, 0);
+        };
+        const auto sameTurn = [](const QQuaternion &a, const QQuaternion &b) {
+            return std::abs(QQuaternion::dotProduct(a.normalized(), b.normalized())) > 1 - 1e-5;
+        };
+        QVERIFY(sameTurn(ringTurn("x"), QQuaternion::fromEulerAngles(0, 90, 0)));
+        QVERIFY(sameTurn(ringTurn("y"), QQuaternion::fromEulerAngles(90, 0, 0)));
+        const QObject *viewer = viewport->property("camera").value<QObject *>();
+        QVERIFY(viewer);
+        QVERIFY(sameTurn(ringTurn("view"), viewer->property("sceneRotation").value<QQuaternion>()));
         const QPoint ringCentre = screenPoint(QStringLiteral("mesh-gizmo"));
         const QPoint onRing = screenPoint(QStringLiteral("gizmo-rotate-view-0"));
         QVERIFY(!onRing.isNull());
@@ -3148,6 +3166,23 @@ private slots:
         QTRY_COMPARE(edits.count(), 8);
         QVERIFY2(editedValues(7).value("scene3DPositionZ").toDouble() > 0.01,
                  qPrintable(QString::number(editedValues(7).value("scene3DPositionZ").toDouble())));
+
+        // The red ring, at its top, only tilts; the green one, at its right,
+        // only turns.
+        renderer->setProperty("gizmoMode", QStringLiteral("rotate"));
+        scene->setProperty("pitch", 25.0);
+        scene->setProperty("yaw", 10.0);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer->property("shownPitch").toDouble(), 25.0, 6000);
+        QTest::qWait(150);
+        const QPoint red = screenPoint(QStringLiteral("gizmo-rotate-x-8"));
+        drag(red, red + QPoint(0, 20));
+        QTRY_COMPARE(edits.count(), 9);
+        QCOMPARE(editedValues(8).keys(), QStringList{QStringLiteral("scene3DCameraPitch")});
+        QTest::qWait(150);
+        const QPoint green = screenPoint(QStringLiteral("gizmo-rotate-y-0"));
+        drag(green, green + QPoint(-20, 0));
+        QTRY_COMPARE(edits.count(), 10);
+        QCOMPARE(editedValues(9).keys(), QStringList{QStringLiteral("scene3DCameraYaw")});
 
         // Leaving edit mode removes the handles.
         scene->setProperty("editing", false);

@@ -3342,9 +3342,10 @@ void PanelWindowCapabilityTest::aPanelRestingCollapsedIsSeenAtRest()
         QCOMPARE(registry->panelDefinition(panel)->presentation.mode, QStringLiteral("open"));
     }
 
-    // The button and shortcut that turn the main panel's hiding on and off
-    // do so also while it rests collapsed.
+    // The button and shortcut that turn the hiding of the panel edited last
+    // on and off do so also while it rests collapsed.
     const QString main = QStringLiteral("bottom");
+    registry->setActivePanelId(main);
     QVERIFY(registry->updatePanelChecked(main, {{QStringLiteral("edgeHost"), QStringLiteral("bar")}}));
     QVERIFY(apply(main, {{"visibilityMode", "always"}}).value("success").toBool());
     for (const QString &hiding : {QStringLiteral("auto-hide"), QStringLiteral("dodge")})
@@ -3360,6 +3361,33 @@ void PanelWindowCapabilityTest::aPanelRestingCollapsedIsSeenAtRest()
         QVERIFY(apply(main, {{"collapseMechanism", "collapse-horizontal"}, {"presentationMode", "collapsed"}})
                     .value("success").toBool());
     }
+
+    // Where that panel is off, another on an edge is turned, the one edited
+    // last first; where there is none, nothing changes.
+    const QStringList before = registry->panelIds();
+    QVERIFY(registry->updatePanelChecked(main, {{QStringLiteral("visible"), false}}));
+    const QString kept = mode(main);
+    const QString other = QStringLiteral("top"), last = QStringLiteral("side");
+    for (const QString &id : before)
+        QVERIFY(registry->updatePanelChecked(id, {{QStringLiteral("visible"), id == other || id == last},
+                                                  {QStringLiteral("edgeHost"), QStringLiteral("bar")}}));
+    const QString untouched = mode(other), edited = mode(last);
+    registry->setActivePanelId(last);
+    backend.toggleAutoHide();
+    QVERIFY(mode(last) != edited);
+    QCOMPARE(mode(other), untouched);
+    registry->setActivePanelId(main);
+    const QString turned = mode(last);
+    backend.toggleAutoHide();
+    QVERIFY((mode(other) != untouched) != (mode(last) != turned));
+    QCOMPARE(mode(main), kept);
+    for (const QString &id : before)
+        QVERIFY(registry->updatePanelChecked(id, {{QStringLiteral("visible"), false}}));
+    const QString resting = mode(other), hiding = mode(last);
+    backend.toggleAutoHide();
+    QCOMPARE(mode(main), kept);
+    QCOMPARE(mode(other), resting);
+    QCOMPARE(mode(last), hiding);
 }
 
 // A saved profile's edge panel or bar that is not on the desktop is offered
@@ -8104,6 +8132,16 @@ void PanelWindowCapabilityTest::studioEditsOnePanelAtATime()
     QCOMPARE(colours->property("title").toString(), QStringLiteral("Panel color"));
     popup->setProperty("colorField", QVariantMap{{"key", "iconGlowColor"}, {"scope", "panel"}, {"label", "Glow color"}});
     QCOMPARE(colours->property("title").toString(), QStringLiteral("Glow color"));
+    // It opens on the colour the row shows: as designed where none is chosen.
+    const auto opensOn = [&](const QVariantMap &field) {
+        const bool asked = QMetaObject::invokeMethod(popup.get(), "openColorEditor", Q_ARG(QVariant, field));
+        const QString shown = colours->property("selectedColor").value<QColor>().name();
+        return asked && QMetaObject::invokeMethod(colours, "close") ? shown : QString{};
+    };
+    QCOMPARE(opensOn({{"key", "panelDecorationLight"}, {"scope", "panel"}, {"designed", "#ff8800"}}), QStringLiteral("#ff8800"));
+    QCOMPARE(opensOn({{"key", "panelDecorationLight"}, {"scope", "panel"}}), QStringLiteral("#334455"));
+    QCOMPARE(opensOn({{"key", "panelDecorationPalette"}, {"scope", "panel"}, {"paletteIndex", 1},
+                      {"designed", QStringList{"#102030", "#405060"}}}), QStringLiteral("#405060"));
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "editPanel", Q_RETURN_ARG(QVariant, moved),
         Q_ARG(QVariant, QStringLiteral("bottom"))));
     QCOMPARE(popup->property("selectedPanelId").toString(), QStringLiteral("bottom"));
@@ -20991,6 +21029,18 @@ void PanelWindowCapabilityTest::aFreePanelMovedByHandKeepsItsPlace()
                  .value(QStringLiteral("previewShown")).toBool());
     QTRY_COMPARE(saved(), QPoint(200, 220));
     QCOMPARE(desktop.place(panel), QRect(QPoint(200, 220), look));
+    // A new change made at once, before that place is saved, and cancelled:
+    // the panel goes back there, not to the X and Y only tried.
+    QVERIFY(movedInDraft({{QStringLiteral("opacity"), 0.6}}, QPoint(260, 120)));
+    QVERIFY(!window.previewPanelSettingsEditorDraft(panel, revision(), draft, {}, QStringLiteral("studio"))
+                 .value(QStringLiteral("previewShown")).toBool());
+    QVERIFY(window.previewPanelSettingsEditorDraft(panel, revision(),
+                {{QStringLiteral("opacity"), 0.5}, {QStringLiteral("x"), 330}, {QStringLiteral("y"), 310}}, {},
+                QStringLiteral("studio")).value(QStringLiteral("previewShown")).toBool());
+    QTRY_COMPARE(desktop.place(panel), QRect(QPoint(330, 310), look));
+    window.clearPanelSettingsPreview();
+    QTRY_COMPARE(desktop.place(panel), QRect(QPoint(260, 120), look));
+    QTRY_COMPARE(saved(), QPoint(260, 120));
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 

@@ -2268,6 +2268,29 @@ TestCase {
         verify(shape.overflow <= 0.5, "it fits: " + shape.overflow)
         verify(looks < 100000, looks + " points were looked up")
     }
+    // So is a fan on a large round 3D panel, whose folder stands at the
+    // screen's edge: what the way with more children has told is not looked
+    // up again for the same way with fewer.
+    function test_aFanWithoutRoomIsGivenUpSoon() {
+        const size = 48, radius = 380, tilt = 0.8, icons = []
+        const reachX = radius + size * 0.7, reachY = reachX * tilt, hull = []
+        for (let index = 0; index < 48; ++index)
+            hull.push({ x: 960 + reachX * Math.cos(Math.PI * index / 24), y: 540 + reachY * Math.sin(Math.PI * index / 24) })
+        for (let index = 0; index < 37; ++index) {
+            const angle = Math.PI / 2 + 2 * Math.PI * index / 37
+            icons.push({ x: 960 + radius * Math.cos(angle), y: 540 + radius * tilt * Math.sin(angle) })
+        }
+        let looks = 0
+        const keepOut = { rects: icons.map(place => ({ x: place.x - size / 2, y: place.y - size / 2, width: size, height: size })) }
+        Object.defineProperty(keepOut, "hull", { get: function() { ++looks; return hull } })
+        const shape = LayoutEngine.folderShape("fan", {
+            folder: { x: 960, y: 540 + reachY }, outward: { x: 0, y: 1 }, fromEdge: true, iconSize: size, cellWidth: 108,
+            cellHeight: 86, bodyWidth: size, nameHeight: 38, bodyRise: size / 2, standFoot: size / 2, gap: 6, count: 8,
+            fanOpening: 90, panelRadius: radius, obstacles: icons, obstacleSize: size, outlineMargin: 8, standsOnPath: true,
+            screen: { x: 0, y: 0, width: 1920, height: 1080 }, screenMargin: 12, keepOut: keepOut, keepOutMargin: 4 })
+        verify(shape.overflow <= 0.5, "it fits: " + shape.overflow)
+        verify(looks > 0 && looks < 5000, looks + " looks at the panel's outline")
+    }
     // Beside the screen's edge a tilted shape keeps its names on the screen,
     // which are not smaller far away as their icons are, and clear of the
     // panel's own icons.
@@ -2706,6 +2729,67 @@ TestCase {
                 verify(!LayoutEngine.rectTouchesKeepOut({ x: child.x + 2, y: child.y + 2, width: 44, height: 44 },
                                                         { hull: opened.hull, rects: [] }, 0), "over no platform: " + JSON.stringify(child))
         }
+    }
+
+    // As the dock widget opens it: on a flat round panel a ring or Mobius
+    // strip opens from the panel's side, whichever folder was clicked, and its
+    // children may be smaller than the panel's icons.
+    function test_aRingKeepsOffAFlatPanelsIcons_data() {
+        const rows = []
+        for (const layout of ["ring", "mobius"])
+            for (const own of [{ icon: 52, radius: 145, count: 6, child: 52 }, { icon: 64, radius: 170, count: 6, child: 64 },
+                               { icon: 96, radius: 200, count: 8, child: 16 }, { icon: 96, radius: 200, count: 8, child: 32 },
+                               { icon: 48, radius: 150, count: 12, child: 16 }])
+                for (const clicked of [0, 1, 3])
+                    rows.push(Object.assign({ tag: [layout, own.icon, own.child, clicked].join(" "), layout: layout, clicked: clicked }, own))
+        return rows
+    }
+    function test_aRingKeepsOffAFlatPanelsIcons(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor"), screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        const dock = Qt.point(data.radius + data.icon, screen.height / 2), places = []
+        for (let index = 0; index < data.count; ++index) {
+            const angle = 2 * Math.PI * index / data.count
+            places.push({ x: dock.x + data.radius * Math.cos(angle), y: dock.y + data.radius * Math.sin(angle) })
+        }
+        const folder = places[data.clicked]
+        icon.width = icon.height = data.icon
+        icon.x = folder.x - data.icon / 2
+        icon.y = folder.y - data.icon / 2
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: data.child, reducedMotion: true, folderLayout: data.layout, showNames: false,
+            outwardNormal: { x: (folder.x - dock.x) / data.radius, y: (folder.y - dock.y) / data.radius },
+            obstacles: function() { return places.filter(place => place !== folder) },
+            dockCentre: function() { return dock },
+            snapshot: { status: "ready", entries: rows(4) }
+        })
+        verify(host.openFolder())
+        tryVerify(function() { return host.visible && host.mainItem.openingProgress === 1 }, 3000)
+        verify(host.screenShape.overflow < 0.5)
+        // Once the window has reached its place, the children stand in the
+        // shape's bounds, over no icon of the panel.
+        const middles = function() {
+            return [0, 1, 2, 3].map(function(index) {
+                const child = findChild(host.mainItem, "folder-child-" + index), half = data.child * child.drawnScale / 2
+                return { at: child.mapToGlobal(child.width / 2, half), half: half }
+            })
+        }
+        const bounds = host.screenShape.bounds
+        tryVerify(function() {
+            return middles().every(child => child.at.x > bounds.x && child.at.x < bounds.x + bounds.width
+                && child.at.y > bounds.y && child.at.y < bounds.y + bounds.height)
+        }, 3000)
+        const corner = icon.parent.mapToGlobal(0, 0)
+        for (const child of middles())
+            for (const place of places) {
+                const reach = data.icon / 2 + child.half
+                const over = Math.min(reach - Math.abs(child.at.x - corner.x - place.x), reach - Math.abs(child.at.y - corner.y - place.y))
+                verify(over <= 1, "a child lies " + over.toFixed(1) + " px over the icon at " + JSON.stringify(place))
+            }
+        host.mainItem.dismissRequested()
+        tryCompare(host, "visible", false)
     }
 
     function test_folderPathsWrapAround_data() {

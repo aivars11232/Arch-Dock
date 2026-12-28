@@ -455,6 +455,10 @@ function globalCandidate(session) {
     return session && session.loaded ? merge(session.globalBaseline, session.globalChanges) : {};
 }
 
+// How bright a 3D panel's lights are where nobody set them, whatever its
+// look's own file says (PanelSettingsSchema).
+const panelLights = { scene3DKeyLight: 1.0, scene3DFillLight: 0.4 };
+
 function rendererCandidate(session) {
     if (!session || !session.loaded)
         return {};
@@ -478,6 +482,10 @@ function rendererCandidate(session) {
         result.segmentEntries = copyValue(session.previewEntries);
     }
     result.barWidgets = copyValue(session.barWidgets || []);
+    // A panel not offered the two lights has them all the same on the desktop.
+    for (const light in panelLights)
+        if (result[light] === undefined)
+            result[light] = panelLights[light];
     // The size of the panel's screen, which the preview draws a panel
     // filling its edge as long as (and one longer than the side, as the side).
     const lengthChoice = (session.panelFields || []).find(function(field) { return field.key === "lengthMode"; });
@@ -494,16 +502,15 @@ function rendererCandidate(session) {
 // renderer tier are one panel's state, and they bent every other theme's card.
 // A theme that sets one of these in its own style keeps it.
 function rendererThemeCandidate(session, theme) {
-    let result = merge(rendererCandidate(session), {
+    let result = merge(rendererCandidate(session), Object.assign({
         layoutAngle: 0, layoutScale: 1, panelRotationMode: "none",
         presentationMode: "open", collapseMechanism: "open"
-    });
+    }, panelLights));
     const ownDefaults = [
         "rendererTier", "layoutRadius", "bakedTilt", "scene3DCameraPitch",
         "scene3DCameraYaw", "scene3DThickness", "scene3DIconElevation",
         "scene3DRoll", "scene3DPositionX", "scene3DPositionY", "scene3DPositionZ",
-        "scene3DScale", "scene3DScaleX", "scene3DScaleY", "scene3DFieldOfView", "scene3DKeyLight",
-        "scene3DFillLight",
+        "scene3DScale", "scene3DScaleX", "scene3DScaleY", "scene3DFieldOfView",
         "scene3DTransitions", "scene3DFloat", "scene3DBand", "scene3DBend", "scene3DFold",
         "scene3DColor", "scene3DMaterial", "scene3DTexture", "sparkleIntensity",
         // The panel's own decoration takes the look's place: without it the

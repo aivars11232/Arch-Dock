@@ -3381,10 +3381,11 @@ QVariantMap PanelWindow::showStudioDraft(
             const std::optional<StudioDraftHost> waiting = takeStudioDraftRestore(panelId);
             m_studioDraftHost = waiting.value_or(StudioDraftHost{
                 panelId, nativePlacementValues(draft->previousPanel), std::nullopt, std::nullopt});
-            if (!waiting && draft->previousPanel.host.kind == ArchDock::PanelHostKind::FreeDesktop)
+            if ((!waiting || waiting->staysWhereMoved) &&
+                draft->previousPanel.host.kind == ArchDock::PanelHostKind::FreeDesktop)
             {
                 QString geometryError;
-                m_studioDraftHost.freeGeometry = presetFreeHostGeometry(draft->previousPanel, &geometryError);
+                m_studioDraftHost.noteStanding(presetFreeHostGeometry(draft->previousPanel, &geometryError));
             }
         }
         if (shown.globals.isEmpty() &&
@@ -3399,6 +3400,7 @@ QVariantMap PanelWindow::showStudioDraft(
             {
                 m_studioDraftHost.freeGeometry->remove(QStringLiteral("x"));
                 m_studioDraftHost.freeGeometry->remove(QStringLiteral("y"));
+                m_studioDraftHost.staysWhereMoved = true;
             }
             clearPanelSettingsPreview();
         }
@@ -3495,10 +3497,7 @@ void PanelWindow::showStudioDraftHost()
         {
             // Where it stood first, to go back to: the place Plasma gives
             // it, which can differ from the one saved.
-            if (!m_studioDraftHost.freeGeometry)
-            {
-                m_studioDraftHost.freeGeometry = geometry;
-            }
+            m_studioDraftHost.noteStanding(geometry);
             geometry->insert(QStringLiteral("x"), wanted.first);
             geometry->insert(QStringLiteral("y"), wanted.second);
             if (setPresetFreeHostGeometry(*stored, *geometry, &error, true) &&
@@ -3519,6 +3518,17 @@ void PanelWindow::showStudioDraftHost()
     {
         QTimer::singleShot(0, this, &PanelWindow::restoreStudioDraftHosts);
     }
+}
+
+void PanelWindow::StudioDraftHost::noteStanding(const std::optional<QVariantMap> &geometry)
+{
+    if (!geometry)
+    {
+        return;
+    }
+    QVariantMap noted = *geometry;
+    noted.insert(freeGeometry.value_or(QVariantMap{}));
+    freeGeometry = noted;
 }
 
 std::optional<PanelWindow::StudioDraftHost> PanelWindow::takeStudioDraftRestore(const QString &panelId)
@@ -3571,7 +3581,7 @@ void PanelWindow::restoreStudioDraftHosts()
         }
         m_studioDraftHostBusy = false;
         // Left where its owner moved it: that place is saved now.
-        if (host.movedByHand && host.freeGeometry && !host.freeGeometry->contains(QStringLiteral("x")))
+        if (host.staysWhereMoved)
         {
             freePanelMoved(host.panelId);
         }

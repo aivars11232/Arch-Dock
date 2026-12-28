@@ -124,6 +124,35 @@ Round eight, corrected:
 - The size of a widened blade's buttons, which round seven had changed, is what it
   was: the owner wants them as large as the blade.
 
+Round nine, corrected:
+
+- **A ring or Möbius strip of a flat round panel** opened over the clicked folder's
+  own icon where that was not the outermost, and children smaller than the panel's
+  icons over those (`FolderTrackHost.openFolder`: the clicked icon is an obstacle,
+  each as large as the panel's icons are).
+- **A fan on a large round 3D panel** opened slowly since round eight: a way with
+  fewer children stops where the same way with more has given the answer
+  (`LayoutEngine.folderShapePlanned`, `triedFrom`).
+- **What a program told that ended at once** (a script calling `gdbus`) stayed for
+  ever since round eight, and 128 of them shut out every other: the bus is asked
+  whether a new program still runs, and otherwise its values go after five minutes
+  (`OverlayModel.keepForAWhile`).
+- **A free panel dragged during a draft that was put back by hand**, then given an X
+  or Y in the next draft within 0.4 s: Cancel kept and saved that place
+  (`StudioDraftHost.staysWhereMoved`).
+- **`arch-dock --toggle-auto-hide`** acts on the panel edited last, or the first one
+  on an edge, instead of the bottom one even where that is off
+  (`PanelWindow::toggleAutoHide`).
+- **Panel Studio's 3D preview and theme cards** are lit as the desktop is
+  (`SettingsEditorModel.panelLights`); an edge panel's were a fifth brighter.
+- **The colour dialog** opens on the colour a decoration has by design
+  (`openColorEditor`), not on a dark blue.
+- **The white ring of the 3D handles** faces the viewer from every angle; it lay
+  across the panel's own Z, a line seen from the side.
+
+Left as it is: a flat free panel's band is narrower than its icons, so that a
+straight row of a single icon shows the icon alone.
+
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
 - **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and

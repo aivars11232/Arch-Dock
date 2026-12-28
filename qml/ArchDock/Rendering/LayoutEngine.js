@@ -3320,6 +3320,9 @@ function folderShapePlanned(shape, options) {
     // How far out is of use: a way that needs more than another did is not
     // chosen.
     let farthestOut = Infinity;
+    // The radius at which the try before began, the same way out with more
+    // children: from there up it has given the answer already.
+    let triedFrom = Infinity;
     // Only the children at rest need room on the screen, not the places past
     // an open path's ends where they fade.
     let restOnly = false;
@@ -3497,10 +3500,13 @@ function folderShapePlanned(shape, options) {
                 const apexAt = along(apex, direction, out);
                 result.out = out;
                 const clearOut = arcClearance(apexAt, direction, opening);
+                result.startRadius = radius;
                 while (radius < largest) {
+                    if (radius >= triedFrom)
+                        return { hidden: true, startRadius: result.startRadius };
                     // Off the screen, a wider one is only farther off it.
                     if (restOnly && !placesOnScreen(arcSamples(apexAt, direction, radius, opening, 32)))
-                        return { hidden: true };
+                        return { hidden: true, startRadius: result.startRadius };
                     if (clearOut(radius) && roomy(apexAt, radius))
                         break;
                     radius += 4;
@@ -3534,9 +3540,12 @@ function folderShapePlanned(shape, options) {
             const centreAt = along(folder, direction, out);
             result.out = out;
             const clearOut = arcClearance(centreAt, direction, span);
+            result.startRadius = radius;
             while (radius < largest) {
+                if (radius >= triedFrom)
+                    return { hidden: true, startRadius: result.startRadius };
                 if (restOnly && !placesOnScreen(arcSamples(centreAt, direction, radius, span, 32)))
-                    return { hidden: true };
+                    return { hidden: true, startRadius: result.startRadius };
                 if (clearOut(radius) && roomy(centreAt, radius))
                     break;
                 radius += 4;
@@ -4224,6 +4233,7 @@ function folderShapePlanned(shape, options) {
             return best;
         }
         for (const degrees of turns) {
+            triedFrom = Infinity;
             for (const fewer of shrinks) {
                 // Those were tried above.
                 if (twoCircles && ringSteps[fewer].second && Math.abs(degrees) <= 90)
@@ -4233,6 +4243,7 @@ function folderShapePlanned(shape, options) {
                     return candidate;
                 if (!best || candidate.overflow < best.overflow - 0.5)
                     best = candidate;
+                triedFrom = Math.min(triedFrom, finite(candidate.startRadius, Infinity));
             }
         }
         return best;

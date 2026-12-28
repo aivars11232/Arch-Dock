@@ -1,6 +1,7 @@
 // OverlayModel: badge, progress and attention applications tell of (the Unity
-// launcher API on D-Bus), kept as long as the program that told them runs, and
-// Arch Dock's own short messages about an application.
+// launcher API on D-Bus), kept as long as the program that told them runs (a
+// few minutes where it ends at once, as gdbus does), and Arch Dock's own short
+// messages about an application.
 #include "OverlayModel.h"
 
 #include "../model/IconEntryIdentity.h"
@@ -8,6 +9,8 @@
 #include <KService>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QRegularExpression>
 #include <cmath>
@@ -16,6 +19,15 @@ namespace ArchDock
 {
 namespace
 {
+constexpr qint64 EndedKeptMs = 300000;
+
+// Of each value the one told last.
+template <typename Values> void takeLatest(Values &into, const Values &from)
+{
+    for (auto it = from.cbegin(); it != from.cend(); ++it)
+        if (!into.contains(it.key()) || into.value(it.key()).told <= it->told) into.insert(it.key(), *it);
+}
+
 QString applicationKey(const QString &desktopId)
 {
     static const QRegularExpression pattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,247}\\.desktop$"));
@@ -32,7 +44,6 @@ OverlayModel::OverlayModel(QObject *parent) : QObject(parent)
     connect(&m_publish, &QTimer::timeout, this, [this] {
         if (m_dirty && m_publishing) { m_dirty = false; emit changed(); }
     });
-    m_expiry.setInterval(1000);
     m_expiry.setParent(this);
     m_expiry.setObjectName(QStringLiteral("overlay-expiry"));
     connect(&m_expiry, &QTimer::timeout, this, [this] { expire(m_clock.elapsed()); });
@@ -59,8 +70,34 @@ void OverlayModel::update(const QString &uri, const QVariantMap &values)
     if (applicationKey(id).isEmpty())
         return;
     const auto service = KService::serviceByStorageId(id);
-    if (service)
-        ingest(message().service(), service->storageId(), values, m_clock.elapsed());
+    const QString sender = message().service();
+    const bool known = m_sources.contains(sender);
+    if (service && ingest(sender, service->storageId(), values, m_clock.elapsed()) && !known)
+        askWhetherItRuns(sender);
+}
+
+// The bus tells of the end of a program it is asked to watch, but not of one
+// that ended before it was asked.
+void OverlayModel::askWhetherItRuns(const QString &sender)
+{
+    auto question = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("/org/freedesktop/DBus"), QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("NameHasOwner"));
+    question << sender;
+    auto *answer = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(question), this);
+    connect(answer, &QDBusPendingCallWatcher::finished, this, [this, answer, sender] {
+        answer->deleteLater();
+        const QDBusPendingReply<bool> runs = *answer;
+        if (runs.isValid() && !runs.value()) keepForAWhile(sender);
+    });
+}
+
+void OverlayModel::keepForAWhile(const QString &sender)
+{
+    const auto source = m_sources.take(sender);
+    for (auto it = source.cbegin(); it != source.cend(); ++it)
+        if (m_ended.contains(it.key()) || m_ended.size() < 128) takeLatest(m_ended[it.key()], *it);
+    scheduleExpiry();
 }
 
 bool OverlayModel::ingest(const QString &sender, const QString &desktopId,
@@ -139,8 +176,23 @@ void OverlayModel::expire(qint64 now)
         if (now >= it->expires) { it = m_temporary.erase(it); changed = true; }
         else ++it;
     }
+    for (auto it = m_ended.begin(); it != m_ended.end();)
+    {
+        if (it->removeIf([now](const auto &value) { return now - value->told >= EndedKeptMs; }) > 0) changed = true;
+        if (it->isEmpty()) it = m_ended.erase(it);
+        else ++it;
+    }
     if (changed) scheduleChange();
-    if (m_temporary.isEmpty()) m_expiry.stop();
+    scheduleExpiry();
+}
+
+// A short message is looked at every second; what ended programs told goes
+// some time in a minute, and nothing runs where there is neither.
+void OverlayModel::scheduleExpiry()
+{
+    if (m_temporary.isEmpty() && m_ended.isEmpty()) { m_expiry.stop(); return; }
+    const int interval = m_temporary.isEmpty() ? 60000 : 1000;
+    if (!m_expiry.isActive() || m_expiry.interval() != interval) m_expiry.start(interval);
 }
 
 void OverlayModel::setTemporaryStatus(const QString &desktopId, const QString &text)
@@ -148,26 +200,20 @@ void OverlayModel::setTemporaryStatus(const QString &desktopId, const QString &t
     const QString id = applicationKey(desktopId);
     if (id.isEmpty() || text.isEmpty() || text.size() > 160 || m_temporary.size() >= 128) return;
     m_temporary.insert(id, {text, m_clock.elapsed() + 5000});
-    if (!m_expiry.isActive()) m_expiry.start();
+    scheduleExpiry();
     scheduleChange();
 }
 
-bool OverlayModel::available() const { return !m_sources.isEmpty(); }
+bool OverlayModel::available() const { return !m_sources.isEmpty() || !m_ended.isEmpty(); }
 
 QVariantMap OverlayModel::snapshot(const QString &desktopId) const
 {
     const QString id = applicationKey(desktopId);
     // Two programs may tell of one application (a browser and its downloads):
     // of each value the one told last counts, as in Plasma's task manager.
-    QHash<QString, Value> latest;
-    bool told = false;
-    for (const auto &source : m_sources)
-    {
-        const auto entry = source.value(id);
-        told = told || !entry.isEmpty();
-        for (auto it = entry.cbegin(); it != entry.cend(); ++it)
-            if (!latest.contains(it.key()) || latest.value(it.key()).told < it->told) latest.insert(it.key(), *it);
-    }
+    Values latest = m_ended.value(id);
+    for (const auto &source : m_sources) takeLatest(latest, source.value(id));
+    const bool told = !latest.isEmpty();
     QVariantMap values;
     for (auto it = latest.cbegin(); it != latest.cend(); ++it) values.insert(it.key(), it->value);
     QVariantMap result{{QStringLiteral("overlayAvailable"), told},

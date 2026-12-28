@@ -1154,8 +1154,16 @@ void PanelWindow::toggleAutoHide()
         return;
     if (profileBusy()) return;
 
+    // The panel edited last, or else the first one there is on an edge.
+    const auto onEdge = [this](const QString &id) {
+        const auto panel = m_panelRegistry.panelDefinition(id);
+        return panel && panel->host.kind == ArchDock::PanelHostKind::NativeEdge && panel->visibility.visible;
+    };
+    const QStringList ids = QStringList{m_panelRegistry.activePanelId()} + m_panelRegistry.panelIds();
+    const auto chosen = std::find_if(ids.cbegin(), ids.cend(), onEdge);
+    if (chosen == ids.cend()) return;
+    const QString panelId = *chosen;
     // A panel resting collapsed hides from windows in auto-hide's place.
-    const QString panelId = QStringLiteral("bottom");
     const QString mode = m_panelRegistry.panelValue(panelId, QStringLiteral("visibilityMode")).toString();
     const bool hides = mode == QStringLiteral("auto-hide")
         || (mode == QStringLiteral("dodge") && restsCollapsed(panelId));

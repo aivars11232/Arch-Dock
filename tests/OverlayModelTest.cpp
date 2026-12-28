@@ -82,6 +82,26 @@ private slots:
             QDBusConnection::disconnectFromBus(QStringLiteral("overlay-fixture"));
         }
         QTRY_VERIFY(!model.snapshot("org.archdock.overlayfixture.desktop").value("overlayAvailable").toBool());
+        // Programs that end as soon as they have told, as gdbus does: each is
+        // heard, however many there were, and none stays for ever.
+        for (int i = 1; i <= 140; ++i)
+        {
+            const auto name = QStringLiteral("overlay-short-%1").arg(i);
+            {
+                auto sender = QDBusConnection::connectToBus(QDBusConnection::SessionBus, name);
+                QVERIFY(sender.isConnected());
+                auto signal = QDBusMessage::createSignal(QStringLiteral("/Overlay"),
+                    QStringLiteral("com.canonical.Unity.LauncherEntry"), QStringLiteral("Update"));
+                signal << QStringLiteral("application://org.archdock.overlayfixture.desktop")
+                       << QVariantMap{{"count", qlonglong(i)}, {"count-visible", true}};
+                QVERIFY(sender.send(signal));
+            }
+            QDBusConnection::disconnectFromBus(name);
+            QTRY_COMPARE(model.snapshot("org.archdock.overlayfixture.desktop").value("badgeText").toString(), QString::number(i));
+        }
+        QTest::qWait(200);
+        model.expire(LongAfter);
+        QVERIFY(!model.available());
     }
     void partialUpdatesAndSourceLoss()
     {
@@ -98,6 +118,30 @@ private slots:
         model.removeSource(":1.42");
         QVERIFY(!model.available());
         QCOMPARE(model.snapshot("sample.desktop").value("progress").toDouble(), -1.0);
+    }
+    // A program that ended before the bus could be asked about it: what it told
+    // stays for five minutes and takes no other program's place.
+    void whatAnEndedProgramToldGoesAfterAWhile()
+    {
+        OverlayModel model;
+        auto *expiry = model.findChild<QTimer *>(QStringLiteral("overlay-expiry"));
+        const auto badge = [&model] { return model.snapshot("sample.desktop").value("badgeText").toString(); };
+        for (int i = 0; i < 200; ++i)
+        {
+            const auto sender = QStringLiteral(":1.%1").arg(100 + i);
+            QVERIFY(model.ingest(sender, "sample.desktop", {{"count", i}, {"count-visible", true}}, i));
+            model.keepForAWhile(sender);
+        }
+        QVERIFY(expiry->isActive());
+        QCOMPARE(badge(), "199");
+        QVERIFY(model.ingest(":1.42", "other.desktop", {{"urgent", true}}, 200));
+        model.expire(299999);
+        QCOMPARE(badge(), "199");
+        QVERIFY(expiry->isActive());
+        model.expire(300199);
+        QVERIFY(badge().isEmpty());
+        QVERIFY(!expiry->isActive());
+        QVERIFY(model.snapshot("other.desktop").value("urgent").toBool());
     }
     void rejectsMalformedDataWithoutChangingGoodState()
     {

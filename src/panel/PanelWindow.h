@@ -1204,6 +1204,11 @@ private:
         // draft put back to the saved settings by hand, save the place it then
         // stands at.
         bool movedByHand = false;
+        // A draft put back by hand left the panel where its owner moved it:
+        // that place is saved once the panel stands as it is saved.
+        bool staysWhereMoved = false;
+        // Where the panel stands, unless its way back is known already.
+        void noteStanding(const std::optional<QVariantMap> &geometry);
     };
     StudioDraftHost m_studioDraftHost;
     QList<StudioDraftHost> m_studioDraftRestores;

@@ -1340,8 +1340,9 @@ Window {
 
     function openColorEditor(field) {
         colorField = field;
-        const current = String(fieldValue(field) || "").trim();
-        colorDialog.selectedColor = current.length > 0 ? current : "#334455";
+        // Opens on the colour the row shows: the one chosen, or as designed.
+        const shown = String(fieldValue(field) || "").trim() || colorPreviewValue(field);
+        colorDialog.selectedColor = shown !== "transparent" ? shown : "#334455";
         colorDialog.open();
     }
 
