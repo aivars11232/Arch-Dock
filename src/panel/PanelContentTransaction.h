@@ -70,12 +70,15 @@ public:
     // Partition authoritative host entries once. Explicit claims take priority;
     // automatic sources receive only unclaimed entries. Strict mode validates
     // a settings draft; runtime mode tolerates entries that have disappeared
-    // and leaves out one that is not a host identity.
+    // and leaves out one that is not a host identity. `held`: the entries the
+    // saved segments claim, which may be gone in strict mode too (an
+    // application that was closed): they come back to their segment.
     [[nodiscard]] static QVariantList segmentEntries(
         const PanelDefinition &definition,
         const QVariantList &entries,
         QString *error = nullptr,
-        bool strict = false);
+        bool strict = false,
+        const QStringList &held = {});
 };
 
 }

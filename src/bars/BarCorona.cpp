@@ -702,7 +702,7 @@ void BarCorona::dropWidget(QObject *containment, const QString &plugin, int inde
 }
 
 void BarCorona::moveWidget(QObject *containment, QObject *applet, int index, const QString &placesBefore,
-                           const QString &gapsBefore)
+                           const QString &gapsBefore, const QString &awayBefore)
 {
     const auto *holder = qobject_cast<Plasma::Containment *>(containment);
     const QString bar = barId(holder);
@@ -715,7 +715,8 @@ void BarCorona::moveWidget(QObject *containment, QObject *applet, int index, con
         return;
     const BarArrangement dragged = arrangementOf(holder);
     m_ownMoves[bar].append({key, std::max(0, index),
-                            {dragged.order, listFrom(placesBefore), listFrom(gapsBefore), dragged.groups}, dragged});
+                            {dragged.order, listFrom(placesBefore), listFrom(gapsBefore), dragged.groups}, dragged,
+                            awayBefore});
     Q_EMIT widgetMoved(bar, key, std::max(0, index));
 }
 
@@ -739,8 +740,14 @@ void BarCorona::takeBackMove(const QString &bar, const QString &key, int index)
         m_ownMoves.insert(bar, asked);
     const QList<Plasma::Containment *> bars = barContainments();
     for (Plasma::Containment *containment : bars)
-        if (barId(containment) == bar)
-            setArrangement(containment, arrangementWithoutMove(arrangementOf(containment), move.before, move.dragged));
+    {
+        if (barId(containment) != bar)
+            continue;
+        const BarArrangement now = arrangementOf(containment), without = arrangementWithoutMove(now, move.before, move.dragged);
+        if (without.places != now.places)
+            changeSetting(containment->configScheme(), QStringLiteral("HeadsAway"), move.awayBefore);
+        setArrangement(containment, without);
+    }
 }
 
 void BarCorona::removeWidget(QObject *containment, QObject *applet)

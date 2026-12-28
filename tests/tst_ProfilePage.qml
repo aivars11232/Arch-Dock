@@ -238,7 +238,21 @@ TestCase {
             const control = button(item, action);
             verify(control.enabled);
             verify(control.Accessible.name.length > 0);
+            const sent = requests.count;
             mouseClick(control);
+            if (action === "delete") {
+                // Asked first, and about the profile that was shown then.
+                const question = findChild(item, "profile-delete-question");
+                compare(requests.count, sent);
+                verify(question.text.indexOf("Desk") >= 0);
+                question.buttonClicked(MessageDialog.Cancel, MessageDialog.RejectRole);
+                question.close();
+                compare(requests.count, sent);
+                mouseClick(control);
+                item.profiles = [{id: "profile-other", name: "Other", revision: 9, panelCount: 1}];
+                question.buttonClicked(MessageDialog.Ok, MessageDialog.AcceptRole);
+                question.close();
+            }
             const args = requests.signalArguments[requests.count - 1];
             compare(args[0], action);
             compare(args[1], "profile-first");

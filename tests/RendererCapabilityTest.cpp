@@ -2475,8 +2475,10 @@ private slots:
                 property string direction: "inward"
                 property real contrast: 0.35
                 property string standPicture: ""
+                property int count: 6
+                property real deep: 0
                 panelDefinition: Object.assign({rendererTier: "true3d", layout: layoutName, layoutRadius: 120, iconTilesEnabled: false,
-                                   scene3DQuality: "high", iconSize: 40, layoutPadding: 10,
+                                   scene3DQuality: "high", iconSize: 40, layoutPadding: 10, scene3DPositionZ: deep,
                                    pathSides: 7, appearance: "neon", scene3DCameraPitch: pitch,
                                    scene3DTransitions: false, scene3DFold: fold, scene3DThickness: thickness,
                                    panelMotionTarget: "items", panelRotationMode: moving ? "clockwise" : "none",
@@ -2490,7 +2492,7 @@ private slots:
                                                           pedestalMaterial: "picture", pedestalPictureDepth: depth} : {})
                 entryDelegateContext: ({hostKind: "free"})
                 hostCapabilities: ({rotation: {available: true}})
-                orderedEntries: [0, 1, 2, 3, 4, 5].map(function(index) {
+                orderedEntries: Array.from({length: count}, function(own, index) {
                     return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyphFixture}
                 })
             }
@@ -2766,6 +2768,17 @@ private slots:
             QVERIFY(standNode);
             QTRY_VERIFY(standNode->property("risesReady").toBool());
             QVERIFY(objectValue(standNode->property("reliefMaterial")));
+            // However many icons, the stands share what the triangle limit
+            // leaves, and the panel stays in 3D.
+            QVERIFY(renderer->property("pedestalTriangles").toInt() > 4000);
+            for (const int count : {12, 24, 6})
+            {
+                scene->setProperty("count", count);
+                QTRY_COMPARE(plainValue(renderer->property("entryGeometry")).toList().size(), count);
+                QVERIFY2(renderer->property("geometryWithinBudget").toBool(), qPrintable(QString::number(count)));
+                QCOMPARE(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"));
+            }
+            QTRY_COMPARE(plainValue(renderer->property("projectedEntryGeometry")).toList().size(), 6);
             scene->setProperty("standPicture", QString());
             QTRY_VERIFY(!renderer->property("pedestalPictureRelief").toBool());
             // Picture as the platform's Look wears it the same way; without a
@@ -2781,6 +2794,14 @@ private slots:
             QVERIFY(renderer->property("rendererReady").toBool());
             scene->setProperty("look", QString());
         }
+
+        // The plane a river's mirror images are laid by goes with the panel.
+        const auto waterDepth = [&] { return renderer->property("mirrorPoint").value<QVector3D>().z(); };
+        const float stoodAt = waterDepth();
+        scene->setProperty("deep", 0.5);
+        QTRY_VERIFY(std::abs(waterDepth() - stoodAt) > 1);
+        scene->setProperty("deep", 0.0);
+        QTRY_VERIFY(std::abs(waterDepth() - stoodAt) < 0.01);
 
         // Tilted: icons face the viewer and stand on pedestals above the top.
         const QVariant flatRects = plainValue(renderer->property("projectedEntryGeometry"));

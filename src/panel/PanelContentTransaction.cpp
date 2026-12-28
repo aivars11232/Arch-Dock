@@ -77,7 +77,7 @@ QString PanelContentTransaction::operationName(PanelContentOperation operation)
 
 QVariantList PanelContentTransaction::segmentEntries(
     const PanelDefinition &definition, const QVariantList &entries,
-    QString *error, bool strict)
+    QString *error, bool strict, const QStringList &held)
 {
     if (error)
         error->clear();
@@ -132,7 +132,7 @@ QVariantList PanelContentTransaction::segmentEntries(
             explicitClaims.insert(id);
             if (!byId.contains(id))
             {
-                if (strict)
+                if (strict && !held.contains(id))
                     return reject(QStringLiteral("segment '%1' references a foreign or unavailable entry '%2'")
                         .arg(segment.id, id));
                 continue;

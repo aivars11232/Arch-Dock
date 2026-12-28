@@ -343,11 +343,12 @@ TestCase {
             tracks: [track({ id: "drift", duration: 170, direction: "alternate", repeat: -1, phase: 45 })]
         })
         const near = createController({ profiles: [wave], entryIndex: 0 })
-        compare(near.pulseLifetime("click"), 600)
+        // (Twice there and back, 340 ms each: it stops where it rests.)
+        compare(near.pulseLifetime("click"), 680)
         const far = createController({ profiles: [wave], entryIndex: 20 })
-        compare(far.pulseLifetime("click"), 1500)
+        compare(far.pulseLifetime("click"), 1580)
         far.speed = 2
-        compare(far.pulseLifetime("click"), 750)
+        compare(far.pulseLifetime("click"), 790)
         // An endless profile's own delay counts; a bounded one's total holds it.
         far.speed = 1
         far.profiles = [profile({ id: "late", trigger: "click", totalDuration: -1, continuous: true,
@@ -356,6 +357,21 @@ TestCase {
         far.profiles = [profile({ id: "once", trigger: "click", totalDuration: 500,
                                   tracks: [track({ delay: 300, phase: 10 })] })]
         compare(far.pulseLifetime("click"), 700)
+        // A slow turn is not cut short.
+        far.profiles = [profile({ id: "turn", trigger: "click", totalDuration: -1, continuous: true,
+                                  tracks: [track({ property: "rotation-y", from: 0, to: 360, duration: 2040, repeat: -1 })] })]
+        compare(far.pulseLifetime("click"), 2040)
+        // Clicked again while it plays, it goes on to the end of a turn counted
+        // from the first click, not from the second.
+        far.pulseDeadlines = ({ "click": 10000 })
+        compare(far.pulseEnd("click", 8000), 10000)
+        compare(far.pulseEnd("click", 9500), 12040)
+        far.speed = 2
+        compare(far.pulseEnd("click", 9800), 11020)
+        far.speed = 1
+        compare(far.pulseEnd("click", 10000), 12040)
+        // (An end hours off: the clock was set back.)
+        compare(far.pulseEnd("click", 1000), 3040)
 
         const last = createController({ profiles: [wave], entryIndex: 20 })
         verify(last.dispatch("click"))

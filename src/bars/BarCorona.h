@@ -61,10 +61,10 @@ public:
     // place along it, counted in the bar's widgets before the drop.
     Q_INVOKABLE void dropWidget(QObject *containment, const QString &plugin, int index);
     // A bar's widget dragged to another place along it, already drawn there;
-    // the bar's Arrangement and AppletGaps settings from before the drag are
-    // kept until Arch Dock has answered.
+    // the bar's Arrangement, AppletGaps and HeadsAway settings from before the
+    // drag are kept until Arch Dock has answered.
     Q_INVOKABLE void moveWidget(QObject *containment, QObject *applet, int index, const QString &placesBefore,
-                                const QString &gapsBefore);
+                                const QString &gapsBefore, const QString &awayBefore);
     // A move in a bar's record asked for from the bar itself, which already
     // shows it: the bar's arrangement stays as it is once the record follows.
     void expectMove(const QString &barId, const QString &key, int index);
@@ -149,6 +149,7 @@ private:
         int index = 0;
         BarArrangement before = {};
         BarArrangement dragged = {};
+        QString awayBefore = {};
     };
     QHash<QString, QList<OwnMove>> m_ownMoves;
     // A widget this corona is adding to a bar from its record.

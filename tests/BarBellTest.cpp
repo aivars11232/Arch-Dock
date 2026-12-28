@@ -10,6 +10,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusContext>
 #include <QDBusMessage>
+#include <QDesktopServices>
 #include <QFile>
 #include <QPluginLoader>
 #include <QQmlComponent>
@@ -105,6 +106,26 @@ public Q_SLOTS:
     void CloseNotification(uint id) { static_cast<Desktop *>(parent())->closed.append(id); }
 };
 }
+
+// Arch Dock, as far as the bell knows it.
+class Opener : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "local.PanelWindow")
+
+public:
+    QStringList opened;
+
+public Q_SLOTS:
+    void giveActivationToken(const QString &) {}
+    bool openDockUrl(const QString &url)
+    {
+        opened.append(url);
+        return true;
+    }
+    // What this program was asked to open itself.
+    void openHere(const QUrl &url) { opened.append(QStringLiteral("here ") + url.toString()); }
+};
 
 class BarBellTest : public QObject
 {
@@ -277,6 +298,23 @@ private Q_SLOTS:
         QTRY_COMPARE(model->rowCount(), 0);
     }
 
+    // A file a notification names is opened by Arch Dock: from this program KDE
+    // would ask which application to use.
+    void archDockOpensWhatANotificationNames()
+    {
+        ring();
+        const QString file = QStringLiteral("file:///tmp/what%20came.txt");
+        desktop.tell(1, QStringLiteral("with a file"), {{QStringLiteral("x-kde-urls"), QStringList{file}}});
+        QVariant labels;
+        QTRY_VERIFY(QMetaObject::invokeMethod(holder.get(), "labels", Q_RETURN_ARG(QVariant, labels))
+                    && labels.toString() == QLatin1String("View"));
+        QVERIFY(QMetaObject::invokeMethod(holder.get(), "press"));
+        // (Told as it is read, with a space: the same file.)
+        QTRY_COMPARE(opener.opened.size(), 1);
+        QCOMPARE(QUrl(opener.opened.constFirst()), QUrl(file));
+        desktop.gone(1, 2);
+    }
+
 private:
     // The bell's list in a window, once for all: a program listens to Plasma's
     // desktop once.
@@ -287,6 +325,11 @@ private:
         new Manager(&desktop);
         server = new Server(&desktop);
         desktop.start();
+        for (const char *scheme : {"file", "http", "https"})
+            QDesktopServices::setUrlHandler(QString::fromLatin1(scheme), &opener, "openHere");
+        QVERIFY(desktop.bus.registerObject(QStringLiteral("/Control"), &opener, QDBusConnection::ExportAllSlots));
+        QVERIFY(desktop.bus.registerService(QStringLiteral("org.archdock.ArchDock")));
+        engine.addImportPath(QStringLiteral(ARCHDOCK_RENDERING_IMPORT_ROOT));
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
             import QtQuick.Window
@@ -315,6 +358,7 @@ private:
                     return found.reverse()
                 }
                 function labels() { return buttons().map(own => own.text).join("|") }
+                function press() { buttons()[0].clicked() }
                 function widest() { return Math.max(0, ...buttons().map(own => own.width)) }
                 width: 260
                 height: 400
@@ -336,6 +380,7 @@ private:
         QTest::qWait(100);
     }
 
+    Opener opener;
     Desktop desktop;
     Server *server = nullptr;
     QQmlEngine engine;

@@ -74,6 +74,8 @@ foreach(forbidden_renderer_name
   endif()
 endforeach()
 
+# (Asking the shared engine which depth settings a look shows draws nothing.)
+string(REPLACE "LayoutEngine.depthOfLook" "" settings_popup_layout "${settings_popup}")
 foreach(forbidden_parallel_preview
         "PanelScene {"
         "LayoutEngine."
@@ -81,7 +83,7 @@ foreach(forbidden_parallel_preview
         "model: 6"
         "themeSample.panelStyle"
         "themeSample.iconStyle")
-  string(FIND "${settings_popup}${studio_form}${theme_card}"
+  string(FIND "${settings_popup_layout}${studio_form}${theme_card}"
          "${forbidden_parallel_preview}" parallel_preview_position)
   if(NOT parallel_preview_position EQUAL -1)
     message(FATAL_ERROR

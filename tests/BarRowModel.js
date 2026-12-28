@@ -25,7 +25,7 @@
                        alongStart: 0, bladeHilt: true, launcherPlace: { both: false }, widgetRoom: { start: 0, end: 0 }, appletOrder: [],
                        dockPlasmaApplet: { id: 900 }, moves: 0, glass: glass, alonePlugins: ["org.kde.plasma.systemtray", "org.kde.plasma.notifications"],
                        glassRoom: glass === "off" ? 0 : 8, glassBetween: 4, glassDeep: 32, trayCapMiddle: 0 }
-        const Plasmoid = { configuration: kept, applets: [root.dockPlasmaApplet], corona: { moveWidget: function(own, applet, index, places, gaps) {
+        const Plasmoid = { configuration: kept, applets: [root.dockPlasmaApplet], corona: { moveWidget: function(own, applet, index, places, gaps, away) {
             ++root.moves
             root.takenBack = places + " " + gaps
             root.appletOrder = root.appletOrder.filter(id => id !== String(applet.id))
@@ -789,7 +789,7 @@
             // meanwhile. The icons of each step, "|" where the widgets stand.
             const through = function(steps, moved) {
                 const settings = { Arrangement: "group:m;9;group:m~c", AppletGaps: "", writeConfig: () => {} }, seen = []
-                const root = { iconsStood: {}, headsWanted: null }
+                const root = { iconsStood: {}, headsWanted: null, nameNow: token => token }
                 Object.defineProperty(root, "arrangement", { get: () => settings.Arrangement.split(";") })
                 Object.defineProperty(root, "groupCuts", { get: () => root.arrangement.filter(token => token.includes("~")).map(token => token.slice(6)) })
                 for (const name of ["followIcons", "headsAway", "startParts"])
@@ -821,6 +821,37 @@
             meant("back elsewhere", through(["abcd", "abd", "abdc", "abcd"]), "ab|cd ab|d ab|dc abc|d")
             meant("back in front of others", through(["abcd", "abd", "cabd"]), "ab|cd ab|d cab|d")
             meant("arranged by hand meanwhile", through(["abcd", "abd", "abcd"], 2), "ab|cd ab|d abc|d")
+        }
+        // One plain row is called "main", and its segment's own name once it has
+        // a neighbour: what was arranged goes on under the name it has now.
+        {
+            const now = function(kept, segments, held) {
+                const root = { arrangedAs: kept.split(";"), dockApplet: segments ? { barSegments: segments } : null,
+                               Plasmoid: { configuration: { GroupOrder: held || "" } } }
+                root.segmentWas = new Function("root", "with (root) {" + source.match(/\n    readonly property string segmentWas: \{\n([\s\S]*?)\n    \}\n/)[1] + "\n}")(root)
+                root.nameNow = new Function("root", "with (root) { return function(token) {" + body("nameNow")[2] + "\n} }")(root)
+                return new Function("root", "with (root) { return " + source.match(/\n    readonly property var arrangement: (.*)\n/)[1] + " }")(root).join(";")
+            }
+            const as = function(what, kept, segments, right, held) { const got = now(kept, segments, held); if (got !== right) wrong.push(what + ": " + got + " instead of " + right) }
+            // (Qt's JavaScript does not find this one again as a const.)
+            var row = "group:main;12;group:main~firefox;7"
+            as("a second segment beside one that is not main", row, ["segment-1", "segment-2"], "group:segment-1;12;group:segment-1~firefox;7")
+            as("a look of its own", row, ["segment-1"], "group:segment-1;12;group:segment-1~firefox;7")
+            as("one plain row again", "group:segment-1;12;group:segment-1~firefox;7", ["main"], row)
+            as("a second segment beside main", row, ["main", "segment-1"], row)
+            as("the first of two taken away", "group:main;7;group:segment-1", ["segment-1", "segment-2"], "group:main;7;group:segment-1")
+            as("before the dock is there", row, null, row)
+            // One of two taken away: the row stays at its own place.
+            as("the one called main taken away", "group:main;12;group:segment-1", ["main"], "12;group:main", "segment-1")
+            as("the first taken away", "group:a;12;group:b;group:b~x", ["main"], "group:a;12;group:main;group:main~x", "b")
+            as("the second taken away", "group:a;12;group:b", ["main"], "group:main;12;group:b", "a")
+            as("the first taken away, with a look of its own", "group:a;12;group:b", ["b"], "group:a;12;group:b", "b")
+            // The icon a part is to start with again, its segment renamed meanwhile.
+            const away = function(cuts, kept) {
+                return JSON.stringify(new Function("root", "Plasmoid", "with (root) {" + body("headsAway")[2] + "\n}")({ groupCuts: cuts }, { configuration: { HeadsAway: kept } }))
+            }
+            if (away(["s~c", "s~e"], "main~c=b;s~e=d;gone~x=y") !== '{"s~c":"b","s~e":"d","gone~x":"y"}')
+                wrong.push("a part that is to start with another icon: " + away(["s~c", "s~e"], "main~c=b;s~e=d;gone~x=y"))
         }
         // A group without icons that comes first stays first.
         const empty = bar(1920, "group:e;3;6", "6:200", [time, { token: "6", ownAlong: 100 }])

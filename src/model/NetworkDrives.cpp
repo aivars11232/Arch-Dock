@@ -85,9 +85,70 @@ QHash<QString, NetworkDrives::Mount> NetworkDrives::readMounts(const QByteArray 
         mount.holdsShares = type == "fuse.gvfsd-fuse"
             || (mount.automount && fields.value(separator + 3).split(',').contains("indirect"));
         mount.number = fields.at(0);
-        mounts.insert(QFile::decodeName(withoutEscapes(fields.at(4))), mount);
+        const QString point = QFile::decodeName(withoutEscapes(fields.at(4)));
+        const Mount below = mounts.value(point);
+        mount.automounted = below.automount || below.automounted;
+        mounts.insert(point, mount);
     }
     return mounts;
+}
+
+QHash<QString, QByteArray> NetworkDrives::localDrives(const QHash<QString, Mount> &mounts)
+{
+    QHash<QString, QByteArray> drives;
+    for (auto mount = mounts.cbegin(); mount != mounts.cend(); ++mount)
+    {
+        bool own = !mount->network && !mount->automounted;
+        for (qsizetype slash = mount.key().lastIndexOf(QLatin1Char('/')); own && slash > 0;
+             slash = mount.key().lastIndexOf(QLatin1Char('/'), slash - 1))
+        {
+            const Mount above = mounts.value(mount.key().left(slash));
+            own = !above.automount && !above.automounted;
+        }
+        if (own)
+            drives.insert(mount.key(), mount->number);
+    }
+    return drives;
+}
+
+void NetworkDrives::watchLocalDrives()
+{
+    if (m_mountsWatch)
+        return;
+    m_localDrives = localDrives(readMounts(m_system.mountTable()));
+    m_mountList.setFileName(QStringLiteral("/proc/self/mountinfo"));
+    if (!m_mountList.open(QIODevice::ReadOnly | QIODevice::Unbuffered))
+        return;
+    // Several mounts often come together.
+    m_mountsSettle.setSingleShot(true);
+    m_mountsSettle.setInterval(500);
+    connect(&m_mountsSettle, &QTimer::timeout, this, &NetworkDrives::lookAtLocalDrives, Qt::UniqueConnection);
+    m_mountsWatch = std::make_unique<QSocketNotifier>(m_mountList.handle(), QSocketNotifier::Exception);
+    connect(m_mountsWatch.get(), &QSocketNotifier::activated, &m_mountsSettle, [this]
+            {
+                if (!m_mountsSettle.isActive())
+                    m_mountsSettle.start();
+            });
+}
+
+void NetworkDrives::lookAtLocalDrives()
+{
+    const QHash<QString, QByteArray> before = std::exchange(m_localDrives, localDrives(readMounts(m_system.mountTable())));
+    QStringList changed;
+    for (auto drive = m_localDrives.cbegin(); drive != m_localDrives.cend(); ++drive)
+    {
+        if (before.value(drive.key()) != drive.value())
+            changed.append(drive.key());
+    }
+    for (auto drive = before.cbegin(); drive != before.cend(); ++drive)
+    {
+        if (!m_localDrives.contains(drive.key()))
+            changed.append(drive.key());
+    }
+    if (changed.isEmpty())
+        return;
+    m_mountsRead.invalidate();
+    emit localDrivesChanged(changed);
 }
 
 NetworkDriveSystem NetworkDriveSystem::ofThisComputer()

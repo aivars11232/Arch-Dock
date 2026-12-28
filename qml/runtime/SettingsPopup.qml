@@ -884,6 +884,8 @@ Window {
 
     function openPanelEditor(panelId) {
         if (selectPanel(panelId)) {
+            // (The panel selected before may be the one that is back.)
+            newPanelEdge = "";
             setMainTab(1);
             setSubTab(0);
         }

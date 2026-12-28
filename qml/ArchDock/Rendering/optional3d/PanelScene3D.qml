@@ -456,8 +456,16 @@ Item {
     property bool reflectionsAllowed: true
     readonly property bool waterReflections: flowingSurface && !moltenFlow && reflections && reflectionsAllowed
         && rendererReady && !sceneConcealed && !decorationShown
-    readonly property vector3d mirrorNormal: sceneContent.mapDirectionToScene(Qt.vector3d(0, 0, 1)).normalized()
-    readonly property vector3d mirrorPoint: sceneContent.mapPositionToScene(Qt.vector3d(0, 0, platformTop))
+    // (The mapping functions tell no binding what they read: the transform is
+    // read here, so the water's plane follows the panel.)
+    readonly property vector3d mirrorNormal: {
+        sceneContent.sceneTransform
+        return sceneContent.mapDirectionToScene(Qt.vector3d(0, 0, 1)).normalized()
+    }
+    readonly property vector3d mirrorPoint: {
+        sceneContent.sceneTransform
+        return sceneContent.mapPositionToScene(Qt.vector3d(0, 0, platformTop))
+    }
     function reflectedPoint(p) {
         const n = mirrorNormal
         const o = mirrorPoint
@@ -704,9 +712,10 @@ Item {
     readonly property real pedestalTilt: 20
     readonly property var pedestalMesh: PlatformGeometry.pedestalShape(pedestalDrawn ? pedestalKind : "column", 24)
     // Cut finely for its relief, within fewer triangles than the platform
-    // (each icon has a stand of its own).
+    // (each icon has a stand of its own) and within its share of the triangle
+    // limit (standTopAllowance), or a panel with many icons would be drawn flat.
     readonly property var pedestalReliefMesh: pedestalPictureRelief
-        ? PlatformGeometry.reliefMesh(pedestalMesh, 0.05, 6000) : null
+        ? PlatformGeometry.reliefMesh(pedestalMesh, 0.05, Math.min(6000, standTopAllowance)) : null
     // A stand wearing the panel's decoration (standDecorationShown) has its
     // top cut finely for the decoration's relief to stand out of it, within
     // its share of the triangle limit (standTopAllowance).
@@ -1409,18 +1418,19 @@ Item {
         return { others: others, stands: pedestalDrawn ? entryGeometry.length : 0 }
     }
     readonly property int entryTriangleCount: entryTriangleParts.others + entryTriangleParts.stands * pedestalTriangles
-    // How many triangles each stand wearing the panel's decoration may cut
-    // its top into: at most three quarters of what the rest of the scene
-    // leaves under the limit, in steps (8000, the full cut, for a ring of
-    // up to about eight icons), none when too little is left (its relief
-    // then drawn by light only).
+    // How many triangles each stand wearing the panel's decoration, or a
+    // picture, may be cut into for its relief: at most three quarters of what
+    // the rest of the scene leaves under the limit (a picture's mesh takes the
+    // plain stand's place, so nearly all of it), in steps (8000, the full cut,
+    // for a ring of up to about eight icons), none when too little is left
+    // (its relief then drawn by light only).
     readonly property int standTopAllowance: {
         const stands = entryTriangleParts.stands
         if (!pedestalDrawn || stands < 1) return 0
         const limit = Math.floor(Math.min(262144, Number((sceneResources || ({})).indexBudget || 262144)) / 3)
         const room = limit - platform.triangleCount - partTriangles(panelParts) - entryTriangleParts.others
             - stands * pedestalMesh.indexes.length / 3
-        const each = Math.floor(room * 0.75 / stands)
+        const each = Math.floor(room * (pedestalPictureRelief ? 0.95 : 0.75) / stands)
         for (const cap of [8000, 6000, 4000, 3000, 2000, 1000])
             if (cap <= each) return cap
         return 0

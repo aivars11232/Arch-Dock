@@ -85,12 +85,15 @@ PlasmoidItem {
     readonly property real barGlassRoom: barScene ? barScene.barGlassRoom : 0
     readonly property string barGlassInk: barScene ? barScene.barGlassInk : ""
     readonly property real barGlassCorner: barScene ? barScene.barGlassCorner : 0
-    // Whether it comes to a point at its ends.
+    // Set by the bar: where the bubbles of glass are.
     property var barGlassPlaces: []
     // Set by the bar: whether it holds a clock, a tray or any other widget that
     // stands inside its look. Read by it: how deep it has to be for them to (0:
     // as deep as it was set).
     property bool barHasWidgets: false
+    // Set by the bar: whether it holds anything else at all, a launcher or a
+    // spacer too.
+    property bool barHasOthers: false
     readonly property real barThicknessWanted: barScene ? barScene.barThicknessWanted : 0
     // How many times as wide as usual its look is made.
     readonly property real barBodyWidth: barScene ? barScene.barBodyWidth : 1
@@ -102,6 +105,7 @@ PlasmoidItem {
     // widgets, and the gap between icons. Set by the bar: where along it
     // each group's first icon stands, by group id.
     readonly property var barGroups: barScene ? barScene.barGroups : []
+    readonly property var barSegments: barScene ? barScene.barSegments : []
     readonly property real barIconGap: barScene ? Number(barScene.layoutGeometry.spacing || 0) : 0
     // How far the first icon stands inside the scene: the room a group first
     // along the bar keeps before it, so that the scene starts at the bar's
@@ -2587,8 +2591,11 @@ PlasmoidItem {
                     visible: (root.entries.length === 0 && signs) || (root.backendStopped && !compact)
                     // Among a bar's widgets it is as empty as Plasma's own list
                     // of open applications: no sign, unless it asks to start
-                    // Arch Dock again, or the bar is being edited.
-                    readonly property bool signs: !(root.drawsBarSurface && root.barHasWidgets) || retries || root.plasmaEditing
+                    // Arch Dock again, or the bar is being edited. Beside a
+                    // launcher or a power button alone it keeps room for what
+                    // can be dropped there.
+                    readonly property bool signs: !(root.drawsBarSurface && (root.barHasWidgets || (root.barHasOthers && !takesDrops)))
+                                                  || retries || root.plasmaEditing
                     // Along an edge or in a bar the panel is too thin for words:
                     // its sign alone, sized to the panel, the words when the
                     // pointer rests on it, and a click on it does what the
@@ -2610,7 +2617,7 @@ PlasmoidItem {
                         : root.requestFailed
                             ? qsTr("Could not load dock entries")
                             : unbound
-                                ? qsTr("This widget has no panel. Open Arch Dock from the application menu, pick Free panel and press Add to desktop, or use the desktop's Add Panel > Arch Dock Circular Free Dock. Then remove this widget.")
+                                ? qsTr("This widget has no panel. Open Arch Dock from the application menu, pick Free panel and press Add to desktop, or use the desktop's Add Panel > Empty Arch Dock Panel: Free. Then remove this widget.")
                                 : takesDrops
                                     ? qsTr("Drop applications or folders here, from the application menu or a file manager")
                                     : root.panelType === "tasks"
@@ -2678,9 +2685,22 @@ PlasmoidItem {
                     }
                 }
 
+                // A bar or panel along a side edge is too narrow for a
+                // sentence: there the notice opens beside it, as an icon's
+                // name does.
+                Loader {
+                    objectName: "dock-notice-beside"
+                    active: root.fullNotice.length > 0 && root.vertical && !root.freeSurface
+                    sourceComponent: NameTipHost {
+                        text: root.fullNotice
+                        panelEdge: root.drawnEdge
+                        anchorItem: dockContent
+                    }
+                }
+
                 Rectangle {
                     id: fullNoticeBox
-                    visible: root.fullNotice.length > 0
+                    visible: root.fullNotice.length > 0 && !(root.vertical && !root.freeSurface)
                     anchors.centerIn: parent
                     width: Math.min(parent.width - 2 * Kirigami.Units.largeSpacing,
                                     fullNoticeText.implicitWidth + 2 * Kirigami.Units.largeSpacing)

@@ -2525,6 +2525,11 @@ Item {
                 return output ? output.entryBounds : null }), run.indices)
         })
     }
+    // What the groups are called, without the parts they are cut into: the
+    // segments' own names, or "main" for one plain row, whatever its segment is
+    // called.
+    readonly property var barSegments: segmentsShow
+        ? segmentDefinitions.map(function(segment) { return String(segment.id || "main") }) : ["main"]
     // One of them, from its icons in `rects` (those at `indices`, or all).
     // The one parted for a hilt also says where from its start the hilt's
     // middle is (`hiltAt`): half way between the icons either side of it, of

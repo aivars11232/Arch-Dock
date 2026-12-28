@@ -3841,6 +3841,9 @@ void PanelRegistry::load()
     // taken for it. Never a reason to keep the panels from loading.
     const bool lightDefaultsDecided = lightDefaultsDue;
     bool lightRewrite = false;
+    // Names an older version gave are put right once: one of them typed by the
+    // panel's owner later stays.
+    const bool oldNamesDue = !settings.value(QStringLiteral("migrations/panelNames"), false).toBool();
 
     if (hasStoredPanels && storedPanels.isEmpty())
     {
@@ -3881,7 +3884,7 @@ void PanelRegistry::load()
             const auto source = sourceRecords.at(index).toObject();
             needsBackup = normalizeFreeHostRecord(&probe) || needsBackup;
             needsBackup = migrateLegacyThemePackage(&probe) || needsBackup;
-            needsBackup = (!probe.value(QStringLiteral("builtIn")).toBool() &&
+            needsBackup = (oldNamesDue && !probe.value(QStringLiteral("builtIn")).toBool() &&
                 ArchDock::panelNameIsOldDefault(probe.value(QStringLiteral("name")).toString())) || needsBackup;
             needsBackup = !source.contains(QStringLiteral("screen")) ||
                 !source.contains(QStringLiteral("visibilityMode")) ||
@@ -3981,7 +3984,7 @@ void PanelRegistry::load()
         // what it is instead; a name its owner chose stays.
         for (QVariantMap &panel : m_panels)
         {
-            if (panel.value(QStringLiteral("builtIn")).toBool() ||
+            if (!oldNamesDue || panel.value(QStringLiteral("builtIn")).toBool() ||
                 !ArchDock::panelNameIsOldDefault(panel.value(QStringLiteral("name")).toString()))
                 continue;
             const auto definition = ArchDock::PanelDefinition::fromLegacyMap(panel);
@@ -4070,6 +4073,11 @@ void PanelRegistry::load()
     if (migrationCommitted && lightDefaultsDecided)
     {
         settings.setValue(QStringLiteral("migrations/lightDefaults3D"), true);
+        settings.sync();
+    }
+    if (migrationCommitted && oldNamesDue)
+    {
+        settings.setValue(QStringLiteral("migrations/panelNames"), true);
         settings.sync();
     }
     // A first panel whose edge nobody chose goes to a free one, once Plasma

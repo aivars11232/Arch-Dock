@@ -935,6 +935,19 @@ TestCase {
         tells(() => find(window.contentItem, "all-button-colours").accepted("#ff0000"), ["open|#ff0000|", "lockScreen|#ff0000|"])
         window.rows = window.rows.map(own => own.launcher ? own : Object.assign({}, own, { colour: "#d9a93a", symbolColour: "#1b1408" }))
         verify(find(window.contentItem, "theme-" + gold).worn)
+        // Escape ends moving one with the keys, and after that closes the window.
+        const grip = item => { for (const child of item.children) { const own = child.reorderModeActive !== undefined ? child : grip(child); if (own) return own } return null }
+        const handle = grip(line("open"))
+        verify(handle)
+        window.requestActivate()
+        tryVerify(() => window.active)
+        handle.forceActiveFocus()
+        handle.reorderModeActive = true
+        keyClick(Qt.Key_Escape)
+        verify(!handle.reorderModeActive && window.visible)
+        keyClick(Qt.Key_Escape)
+        verify(!window.visible)
+        window.show()
         // How they come out is theirs to choose, and how fast.
         verify(find(window.contentItem, "movement-hover") === null && find(window.contentItem, "movement-click") === null)
         compare(find(window.contentItem, "movement-opening").count, 6)

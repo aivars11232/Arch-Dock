@@ -212,6 +212,34 @@ private slots:
         QCOMPARE(now.gaps, list("3:20"));
     }
 
+    // The one plain row of a bar is arranged as "main" whatever its segment is
+    // called: with another segment beside it, or before it, its icons stay
+    // where they were.
+    void aPlainRowTakesItsSegmentsName()
+    {
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const BarArrangement kept{list("1 2 3 4"), list("1 group:main 4 group:main~x%3Ay 3"),
+                                  list("1:5 group:main:10 group:main~x%3Ay:20"), list("s")};
+        BarArrangement now = reorderedGroups(kept, list("s n"), QStringLiteral("2"));
+        QCOMPARE(now.places, list("1 group:s 4 group:s~x%3Ay 3"));
+        QCOMPARE(now.gaps, list("1:5 group:s:10 group:s~x%3Ay:20"));
+        // The new one moved in front of it.
+        now = reorderedGroups(now, list("n s"), QStringLiteral("2"));
+        QCOMPARE(now.places.first(), QStringLiteral("1"));
+        QVERIFY(now.places.indexOf(QStringLiteral("group:n")) < now.places.indexOf(QStringLiteral("group:s")));
+        QVERIFY(!now.places.contains(QStringLiteral("group:main")));
+        // Made and put in front of it at once.
+        QCOMPARE(reorderedGroups(kept, list("n s"), QStringLiteral("2")).places, list("1 group:s 4 group:s~x%3Ay 3"));
+        // What a segment that is gone left behind is not taken for it.
+        const BarArrangement left{list("1 2 5"), list("1 group:a 5 group:main"), {}, list("b")};
+        QCOMPARE(reorderedGroups(left, list("b c"), QStringLiteral("2")).places, list("1 group:a 5 group:b"));
+        // The segment called main back beside it, which went by that name meanwhile.
+        QCOMPARE(reorderedGroups(left, list("main b"), QStringLiteral("2")).places.last(), QStringLiteral("group:b"));
+        // One called so itself is left alone.
+        const BarArrangement own{list("1 2 3"), list("1 group:main 3"), {}, list("main")};
+        QCOMPARE(reorderedGroups(own, list("main n"), QStringLiteral("2")).places, own.places);
+    }
+
     // A group with a widget between its icons is in parts, which stay where they
     // are until that group moves: then it is one again.
     void aPartedGroupThatMovesIsOneAgain()

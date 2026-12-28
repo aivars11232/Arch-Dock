@@ -950,9 +950,10 @@ if(BUILD_TESTING)
   target_include_directories(bar-bell-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plasma-bar-bell)
   target_link_libraries(bar-bell-test PRIVATE Qt6::Core Qt6::DBus Qt6::Gui Qt6::Qml KF6::CoreAddons Qt6::Test)
   target_compile_definitions(bar-bell-test PRIVATE
+    ARCHDOCK_RENDERING_IMPORT_ROOT="${ARCHDOCK_RENDERING_IMPORT_ROOT}"
     ARCHDOCK_BAR_BELL="$<TARGET_FILE:archdock-bar-bell>"
     ARCHDOCK_BAR_BELL_UI="file:${CMAKE_CURRENT_SOURCE_DIR}/plasma-bar-bell/ui")
-  add_dependencies(bar-bell-test archdock-bar-bell)
+  add_dependencies(bar-bell-test archdock-bar-bell archdock-integrationplugin)
   add_test(NAME bar-bell-test COMMAND dbus-run-session -- $<TARGET_FILE:bar-bell-test>)
   set_tests_properties(bar-bell-test PROPERTIES
     TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QPA_PLATFORMTHEME=generic;QT_NO_XDG_DESKTOP_PORTAL=1")

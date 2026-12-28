@@ -536,6 +536,8 @@ TestCase {
         tryVerify(function() { return plain.drawnThickness > 76 && plain.drawnThickness <= 129 }, 10000)
         plain.panelDefinition = edgeDefinition("bottom", { barWidgets: [power, "dock"] })
         verify(!plain.barHoldsWidgets, "a plain bar has its power button at its end")
+        plain.panelDefinition = edgeDefinition("bottom", { barWidgets: ["dock", "w9:org.kde.latte.spacer"] })
+        verify(!plain.barHoldsWidgets, "Latte's spacer is one like Plasma's")
         plain.panelDefinition = edgeDefinition("bottom", { barWidgets: [power, "dock", "w8:org.kde.plasma.lock_logout"] })
         verify(plain.barHoldsWidgets, "a second one stands in the row")
     }

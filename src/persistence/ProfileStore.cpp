@@ -229,6 +229,9 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
     };
     if (!safeRoot(destinationRoot) || (importing && !safeRoot(sourceRoot)))
         return fail(QStringLiteral("unsafe-profile-asset-root"));
+    // What the copied package is called: one without an id of its own goes by
+    // its folder's name, which is another for each copy.
+    QString copiedPackage;
     const auto transfer = [&](QString &reference, bool manifest) -> bool {
         if (reference.isEmpty()) return true;
         QString source;
@@ -293,6 +296,8 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
         if (!copied.isValid()) return fail(QStringLiteral("profile-asset-copy-failed"));
         if (created && !copied.reusedExisting && !created->contains(copied.package->sourceRoot()))
             created->append(copied.package->sourceRoot());
+        if (manifest)
+            copiedPackage = copied.package->definition().id;
         const QString path = manifest ? copied.package->manifestPath() : copied.package->primarySurfacePath();
         const QString relative = QDir(destinationRoot).relativeFilePath(path);
         if (!importing && !safeAssetRelativePath(relative))
@@ -320,8 +325,11 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
     for (auto &panel : profile.panels)
     {
         auto &surface = panel.surface;
+        copiedPackage.clear();
         if (!transfer(surface.themePackageManifest, true) || !transfer(surface.themeAsset, false) ||
             !transfer(surface.themeSource, false) || !transfer(surface.themePreview, false)) return false;
+        if (!surface.themePackageId.isEmpty() && !copiedPackage.isEmpty())
+            surface.themePackageId = copiedPackage;
         // A picture is an extra: one whose file is gone, or an address of
         // another computer, leaves the panel its normal look.
         const auto transferPicture = [&](QString &picture) {

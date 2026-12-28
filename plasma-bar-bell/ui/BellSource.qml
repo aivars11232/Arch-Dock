@@ -2,6 +2,7 @@
 pragma Singleton
 
 import QtQuick
+import ArchDock.Integration 1.0
 import org.kde.kitemmodels as KItemModels
 import org.kde.notificationmanager as NotificationManager
 import org.kde.plasma.workspace.dbus as PlasmaDBus
@@ -156,6 +157,30 @@ Item {
         PlasmaDBus.SessionBus.asyncCall({
             service: "org.freedesktop.Notifications", path: "/org/freedesktop/Notifications",
             iface: face, member: member, arguments: args || []
+        })
+    }
+
+    // Opens a file or link of a notification, clicked in `window`. Arch Dock
+    // does it, in front of the other windows: from this program KDE would ask
+    // which application to use.
+    ClickToken { id: clickToken }
+    PlasmaDBus.DBusServiceWatcher {
+        id: archDock
+        busType: PlasmaDBus.BusType.Session
+        watchedService: "org.archdock.ArchDock"
+    }
+    function open(address, window) {
+        if (!archDock.registered) {
+            Qt.openUrlExternally(address)
+            return
+        }
+        const call = (member, own) => PlasmaDBus.SessionBus.asyncCall({
+            service: "org.archdock.ArchDock", path: "/Control", iface: "local.PanelWindow", member: member, arguments: [own]
+        })
+        clickToken.ask(window, token => {
+            if (token.length > 0)
+                call("giveActivationToken", token)
+            call("openDockUrl", String(address))
         })
     }
 

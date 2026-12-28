@@ -1580,6 +1580,11 @@ TestCase {
         compare(bar.barGroups.map(function(group) { return group.id }), ["main"])
         bar.barCuts = [part]
         compare(bar.barGroups.map(function(group) { return group.id }), ["main", part])
+        compare(bar.barSegments, ["main"])
+        // Its own name, with a look of its own.
+        bar.barCuts = []
+        bar.panelDefinition = definition(Object.assign({ segments: [Object.assign({}, segment, { background: "solid", color: "#223344" })] }, data.own || ({})))
+        compare(bar.barSegments, bar.barGroups.map(function(group) { return String(group.id) }))
         // On a panel that is no bar there is nothing to part.
         const free = createScene({ panelDefinition: definition(), orderedEntries: row(6), barCuts: [part] })
         verify(!free.segmentedScene)

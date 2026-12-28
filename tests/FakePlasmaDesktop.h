@@ -153,9 +153,13 @@ function standing(panelId) {
     // added here.
     std::optional<QString> answer(const QString &script)
     {
+        // The scripts that look for a panel of Plasma's ask for the desktops
+        // only to tell whether Plasma has loaded its layout.
+        const bool looksForPanel = script.contains(QStringLiteral("(desktops().length > 0 ? 0 : -1)")) ||
+            script.contains(QStringLiteral("if (matches === 0 && desktops().length === 0)"));
         if (!(m_holdsPanels && script.contains(QStringLiteral("panelById("))) &&
-            !script.contains(QStringLiteral("desktops()")) && !script.contains(QStringLiteral("desktopById(")) &&
-            !script.contains(QStringLiteral("desktopForScreen(")))
+            (looksForPanel || !script.contains(QStringLiteral("desktops()"))) &&
+            !script.contains(QStringLiteral("desktopById(")) && !script.contains(QStringLiteral("desktopForScreen(")))
         {
             return std::nullopt;
         }

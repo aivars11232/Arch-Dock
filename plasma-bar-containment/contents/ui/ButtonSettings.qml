@@ -496,6 +496,8 @@ Window {
                                                     root.moved(line.row, by)
                                                 refused.restart()
                                             }
+                                            // (Escape ends that mode first, then the window.)
+                                            Keys.onShortcutOverride: event => { event.accepted = reorderModeActive && event.key === Qt.Key_Escape }
                                             Controls.ToolTip.text: qsTr("Slide it to its place")
                                             Controls.ToolTip.visible: grip.hovered && !dragActive
                                             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay

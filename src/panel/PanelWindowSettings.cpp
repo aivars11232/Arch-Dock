@@ -2896,9 +2896,12 @@ PanelWindow::preparePanelSettingsDraftOn(
     {
         QVariantList entries = contentEntries(draft->candidatePanel);
         entries.append(statusEntriesFor(draft->candidatePanel, true));
+        QStringList held;
+        for (const auto &segment : currentPanel.segments)
+            held.append(segment.entryIds);
         QString segmentError;
         const auto projected = ArchDock::PanelContentTransaction::segmentEntries(
-            draft->candidatePanel, entries, &segmentError, true);
+            draft->candidatePanel, entries, &segmentError, true, held);
         Q_UNUSED(projected);
         if (!segmentError.isEmpty())
         {

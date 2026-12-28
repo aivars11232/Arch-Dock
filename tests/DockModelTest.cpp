@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1057,6 +1058,24 @@ void DockModelTest::aPinnedApplicationShowsWhatTheMenuEditorChanged()
     QCOMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-one"));
     QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::LaunchRequested);
     QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(installedRan), 5000);
+
+    // A command that needs a shell starts by a click as well; one whose
+    // program is not there does not.
+    const auto runs = [&](const QString &exec)
+    {
+        QSaveFile command(installed);
+        QVERIFY(command.open(QIODevice::WriteOnly));
+        command.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=Command\nExec=%1\n").arg(exec).toUtf8());
+        QVERIFY(command.commit());
+        emit KSycoca::self()->databaseChanged();
+        QTRY_COMPARE(shown(QStringLiteral("displayName")), QStringLiteral("Command"));
+    };
+    QVERIFY(QFile::remove(installedRan));
+    runs(QStringLiteral("cd / && /usr/bin/touch \"%1\"").arg(installedRan));
+    QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::LaunchRequested);
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(installedRan), 5000);
+    runs(QStringLiteral("/no/such/program --now"));
+    QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::Failed);
 }
 
 QString DockModelTest::writeDesktopEntry(const QString &fileName,

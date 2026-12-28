@@ -1075,6 +1075,7 @@ void PanelRegistryTest::namesPanelsByWhatTheyAre()
     stored(QStringLiteral("panel-2"), QStringLiteral("Panel 2"), QStringLiteral("left"), QStringLiteral("adaptive"));
     QSettings settings;
     settings.setValue(QStringLiteral("dock/panels"), QJsonDocument(panels).toJson(QJsonDocument::Compact));
+    settings.remove(QStringLiteral("migrations/panelNames"));
     settings.sync();
     PanelRegistry registry;
     QCOMPARE(registry.panelName(QStringLiteral("free-3")), QStringLiteral("Ring"));
@@ -1089,6 +1090,10 @@ void PanelRegistryTest::namesPanelsByWhatTheyAre()
     QCOMPARE(reloaded.panelValue(QStringLiteral("free-6"), QStringLiteral("layout")).toString(),
              QStringLiteral("polygon"));
     QCOMPARE(reloaded.panelName(QStringLiteral("free-3")), QStringLiteral("Ring"));
+    // Its owner may give a panel such a name: it stays.
+    QVERIFY(reloaded.updatePanelChecked(QStringLiteral("free-3"), {{QStringLiteral("name"), QStringLiteral("Dock panel")}}));
+    PanelRegistry again;
+    QCOMPARE(again.panelName(QStringLiteral("free-3")), QStringLiteral("Dock panel"));
 }
 
 void PanelRegistryTest::normalizesFreeHostAssociationStates()

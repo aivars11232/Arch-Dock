@@ -313,8 +313,11 @@ std::optional<bool> PanelWindow::nativePanelExistence(int panelId) const
         return false;
     }
 
+    // While Plasma still loads its layout it knows no panels and no desktops:
+    // whether this one exists is not known then.
     const std::optional<int> result = evaluatePlasmaScriptResultOptional(
-        QStringLiteral("print('ARCHDOCK_RESULT:' + String(panelById(%1) ? 1 : 0));")
+        QStringLiteral("print('ARCHDOCK_RESULT:' + "
+                       "String(panelById(%1) ? 1 : (desktops().length > 0 ? 0 : -1)));")
             .arg(panelId));
     if (!result.has_value() || (*result != 0 && *result != 1))
     {
@@ -377,6 +380,9 @@ PanelWindow::NativePanelDiscoveryResult PanelWindow::discoverNativePanel(
             "++matches; matchedId = candidate.id;"
             "}"
             "}"
+            // Without a desktop Plasma is still loading its layout: a panel
+            // not found then is not a lost one.
+            "if (matches === 0 && desktops().length === 0) { return -3; }"
             "return matches === 0 ? -1 : (matches === 1 ? matchedId : -2);"
             "} catch (error) { return -3; }"
             "})();"
@@ -1534,6 +1540,11 @@ QVariantMap PanelWindow::removePanel(const QString &panelId)
     if (m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString() ==
         QStringLiteral("free"))
     {
+        // While Plasma still loads its layout no widget is found, and one that
+        // is only not there yet would stay behind without its panel.
+        if (!plasmaDesktopsLoaded())
+            return refusedAndKept(QStringLiteral("owned-host-query-failed"),
+                                  tr("Plasma did not answer. Try again in a moment."));
         ArchDock::FreePanelController controller(
             m_panelRegistry, freePanelHostOperations());
         ArchDock::FreePanelLifecycleResult result = controller.remove(panelId);

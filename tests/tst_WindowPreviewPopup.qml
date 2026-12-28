@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtTest
 import ArchDock.Rendering 1.0
+import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import "../plasma-dock-widget/contents/ui" as DockUi
 
@@ -413,6 +414,31 @@ TestCase {
                "a screen's length either way")
         compare(tip.mainItem.objectName, "nameTipText")
         compare(tip.mainItem.text, "Example")
+    }
+
+    // A name keeps one line; a sentence goes on over several, in a window no
+    // wider than is easy to read.
+    function test_aSentenceBesideThePanelWraps() {
+        const window = createTemporaryObject(pointWindowComponent, testCase)
+        verify(window !== null)
+        const point = findChild(window, "previewPoint")
+        verify(waitForRendering(point))
+        const tip = createTemporaryObject(nameTipComponent, testCase, { anchorItem: point, panelEdge: "left", text: "Example" })
+        verify(tip !== null)
+        const label = tip.mainItem
+        const line = label.height
+        compare(label.width, label.implicitWidth)
+        tip.text = "Arch Dock is stopped, so the panel stays. Start it, then remove the panel, or remove it in Plasma's edit mode."
+        const widest = Kirigami.Units.gridUnit * 20
+        verify(label.implicitWidth > widest, "longer than one line")
+        compare(label.width, widest)
+        tryVerify(function() { return label.height > line * 1.5 }, 2000, "on several lines")
+        verify(!label.truncated)
+        // A file's name without a space in it as well.
+        tip.text = "The_Big_Project_Final_Version_2026.12.27.1080p.With.All.Its.Extras.And.More.mkv"
+        verify(label.implicitWidth > widest)
+        tryVerify(function() { return label.contentWidth > 0 && label.contentWidth <= label.width }, 2000, "none of it past the window")
+        verify(label.height > line * 1.5)
     }
 
     function test_liveHostPlacement_data() { return test_hostLocations_data() }

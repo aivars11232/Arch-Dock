@@ -103,6 +103,37 @@ desktop holds the notifications, Plasma's own where nobody else does; when that
 changes the bars start again once. What it cannot do is in
 KNOWN_LIMITATIONS.md.
 
+## Bug scan before 0.1.1-60 — 2026-12-28 (after 0.1.1-59)
+
+Ten rounds of reading, each finding checked by a second reader, corrected and
+given a test. The first five are in the sections above; what the later ones
+changed that is good to know:
+
+- **A bar's row of icons has two names.** One plain row is "main"; with a
+  neighbour or a look of its own it goes by its segment's name. The bar's
+  settings (`Arrangement`, `AppletGaps`, `HeadsAway`) may hold either:
+  `segmentWas`/`nameNow` in the bar's `main.qml` read what was arranged under
+  the other name, `Bars::reorderedGroups` writes the segment's name before the
+  segments change. What a segment that is gone left behind is never taken for
+  the row.
+- **Plasma still loading its layout** answers scripts but has no panels and no
+  desktops yet: `nativePanelExistence` and `discoverNativePanel` tell that from
+  a lost panel, and a free panel is not removed meanwhile.
+- **Local drives** put on or taken off later: `NetworkDrives::watchLocalDrives`
+  waits for the kernel's own notice (`/proc/self/mountinfo`), and the panels
+  whose own icons lie there are told.
+- **A segment that holds an application that is gone** can be changed all the
+  same (`PanelContentTransaction::segmentEntries`, `held`).
+- **Stands wearing a picture** share what the triangle limit leaves
+  (`standTopAllowance`, 0.95 of it), so a 3D panel with many icons stays 3D.
+- **A movement without an end** answering a click or a start plays whole turns
+  (`IconMotionController.pulseLifetime`, `pulseEnd`), so it stops where it rests.
+- **Names an older version gave** ("Dock panel", "Panel 2") are put right once
+  (`migrations/panelNames`); typed later they stay.
+- **The bell opens files and links through Arch Dock** (`openDockUrl`): from the
+  bars' program KDE would ask which application to use. **Profiles > Delete**
+  asks first.
+
 ## Glass bubbles and symbol styles on a bar — 2026-12-26 (after 0.1.1-58)
 
 The clock, the tray and Plasma's other widgets on Arch Dock's own bars stand on

@@ -3,18 +3,18 @@ import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 
-// An icon's name on hover beside an edge panel or a bar, on the desktop's
-// side: a small window of its own, which Plasma places as it places its own
-// panels' tooltips. Drawn in the panel's own window, the name landed inside
-// the panel, over the icons. It is attached to a line along the edge
-// through the icon (EdgeAttachLine), as the window list is, so it stays on
-// its icon, and it takes no input.
+// An icon's name on hover beside an edge panel or a bar, or what a panel along
+// a side edge has to say, on the desktop's side: a small window of its own,
+// which Plasma places as it places its own panels' tooltips. Drawn in the
+// panel's own window, the name landed inside the panel, over the icons. It is
+// attached to a line along the edge through the icon (EdgeAttachLine), as the
+// window list is, so it stays on its icon, and it takes no input.
 PlasmaCore.Dialog {
     id: root
 
     property string text: ""
     property string panelEdge: "bottom"
-    // The hovered icon's pointer area: the name opens against it.
+    // The hovered icon's pointer area, or the dock: the text opens against it.
     property Item anchorItem: null
     readonly property bool alongWidth: panelEdge !== "left" && panelEdge !== "right"
     property Item placementItem: null
@@ -50,8 +50,10 @@ PlasmaCore.Dialog {
         textFormat: Text.PlainText
         padding: Kirigami.Units.smallSpacing
         // As large as its text, so a name that changes while shown grows the
-        // window with it.
-        width: implicitWidth
+        // window with it; a sentence, or a long file name, goes on over
+        // several lines.
+        wrapMode: Text.Wrap
+        width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 20)
         height: implicitHeight
     }
 }

@@ -138,7 +138,8 @@ Item {
     // How long a one-shot event stays live: long enough for the profiles that
     // answer it to finish, and never zero. A track staggered along the panel
     // starts later for each place, which no profile's duration counts; an
-    // endless profile plays for 600 ms once its last track has started.
+    // endless profile plays for 600 ms once its last track has started, and on
+    // to the end of the turn it is in, so that it stops where it rests.
     function pulseLifetime(event) {
         let longest = 0
         const list = root.profiles || []
@@ -149,16 +150,41 @@ Item {
             const total = Number(profile.totalDuration)
             const bounded = isFinite(total) && total > 0
             const tracks = profile.tracks || []
+            const turn = bounded ? 0 : pulseTurn(profile)
             let started = 0
             for (let place = 0; place < tracks.length; ++place) {
                 const stagger = Number(tracks[place].phase || 0) * Math.max(0, root.entryIndex)
                 started = Math.max(started, stagger
                     + (bounded ? 0 : Number(tracks[place].delay || 0)))
             }
-            longest = Math.max(longest, (bounded ? total : 600) + started)
+            longest = Math.max(longest, (bounded ? total : turn > 0 ? Math.ceil(600 / turn) * turn : 600) + started)
         }
         const scaled = longest / Math.max(0.05, Math.min(10, Number(root.speed) || 1))
         return Math.max(120, Math.round(scaled || 0))
+    }
+
+    // How long the longest track of an endless profile takes to be where it
+    // started again, and the longest of those that answer an event.
+    function pulseTurn(profile) {
+        return (profile.tracks || []).reduce(function(longest, track) {
+            return Math.max(longest, Number(track.duration || 0) * (track.direction === "alternate" ? 2 : 1)) }, 0)
+    }
+    function pulseTurns(event) {
+        return (root.profiles || []).reduce(function(longest, profile) {
+            return !profile || Runtime.normalizeTrigger(profile.trigger) !== event || Number(profile.totalDuration) > 0
+                ? longest : Math.max(longest, root.pulseTurn(profile)) }, 0)
+            / Math.max(0.05, Math.min(10, Number(root.speed) || 1))
+    }
+
+    // When an event that comes now ends. An endless movement that still plays
+    // is not started again: it goes on for as many turns as last long enough.
+    function pulseEnd(event, now) {
+        const lifetime = pulseLifetime(event), turn = pulseTurns(event)
+        const ends = Number((root.pulseDeadlines || ({}))[event] || 0)
+        if (!(turn > 0) || ends <= now || ends - now > lifetime + turn)
+            return now + lifetime
+        const least = now + Math.max(120, 600 / Math.max(0.05, Math.min(10, Number(root.speed) || 1)))
+        return ends + Math.max(0, Math.ceil((least - ends) / turn)) * turn
     }
 
     // Delivers one event. State events are derived from the state properties,
@@ -173,7 +199,7 @@ Item {
             if (deadlines.hasOwnProperty(existing))
                 next[existing] = deadlines[existing]
         }
-        next[name] = Date.now() + pulseLifetime(name)
+        next[name] = pulseEnd(name, Date.now())
         root.pulseDeadlines = next
         pulseExpiry.reschedule()
         root.eventDispatched(name)
@@ -263,10 +289,11 @@ Item {
             for (const name in deadlines) {
                 if (!deadlines.hasOwnProperty(name))
                     continue
-                // One further off than its event lasts was set before the
-                // computer's clock was set back: it is over too.
+                // One further off than its event lasts (with the turn a
+                // second one may add) was set before the computer's clock was
+                // set back: it is over too.
                 const left = deadlines[name] - now
-                if (left > 0 && left <= root.pulseLifetime(name))
+                if (left > 0 && left <= root.pulseLifetime(name) + root.pulseTurns(name))
                     next[name] = deadlines[name]
                 else
                     changed = true

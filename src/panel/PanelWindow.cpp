@@ -31,6 +31,7 @@
 #include <QStandardPaths>
 #include <QSize>
 #include <QTimer>
+#include <QUrl>
 #include <QWindow>
 
 #include <algorithm>
@@ -322,6 +323,28 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     // The icons and folders on a network drive that did not answer are back.
     connect(&ArchDock::NetworkDrives::instance(), &ArchDock::NetworkDrives::answeredAgain,
             this, &PanelWindow::notifyDockAndEntriesRevision);
+    // So are those on a drive of this computer that was mounted, and those on
+    // one that was taken off are gone.
+    connect(&ArchDock::NetworkDrives::instance(), &ArchDock::NetworkDrives::localDrivesChanged,
+            this, [this](const QStringList &mountPoints)
+            {
+                const auto on = [&mountPoints](const QString &entryId)
+                {
+                    if (!ArchDock::PanelContent::isUrlEntryId(entryId))
+                        return false;
+                    const QString path = QUrl::fromEncoded(entryId.mid(9).toUtf8()).toLocalFile() + QLatin1Char('/');
+                    return std::any_of(mountPoints.cbegin(), mountPoints.cend(), [&path](const QString &point)
+                                       { return path.startsWith(point + QLatin1Char('/')); });
+                };
+                const QList<ArchDock::PanelDefinition> panels = m_panelRegistry.panelDefinitions();
+                if (std::any_of(panels.cbegin(), panels.cend(), [&on](const ArchDock::PanelDefinition &panel)
+                                {
+                                    const QStringList entries = panel.content.canonicalEntryOrder();
+                                    return std::any_of(entries.cbegin(), entries.cend(), on);
+                                }))
+                    notifyDockRevision();
+            });
+    ArchDock::NetworkDrives::instance().watchLocalDrives();
     connect(&m_panelRegistry, &PanelRegistry::revisionChanged, this, [this]
             {
                 notifyDockRevision();

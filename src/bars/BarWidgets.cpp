@@ -173,6 +173,34 @@ BarArrangement reorderedGroups(const BarArrangement &kept, const QStringList &gr
         return kept;
     BarArrangement result = kept;
     result.groups = groups;
+    // The one plain row of a bar is arranged as "main", whatever its segment is
+    // called (nameNow in the bar's main.qml): it takes that name now, while it
+    // is known which segment it was.
+    if (!kept.groups.isEmpty() && groups != kept.groups)
+    {
+        const auto segment = [](const QString &place) { return place.mid(6).section(QLatin1Char('~'), 0, 0); };
+        const auto named = [&](const QString &name)
+        {
+            return std::any_of(result.places.cbegin(), result.places.cend(), [&](const QString &place)
+                               { return groupPlace(place) && segment(place) == name; });
+        };
+        const QString plain = QStringLiteral("main");
+        const auto stray = std::find_if(result.places.cbegin(), result.places.cend(), [&](const QString &place)
+                                        { return groupPlace(place) && !kept.groups.contains(segment(place)) && !groups.contains(segment(place)); });
+        // (Any other may have been left behind by a segment that is gone.)
+        const QString was = named(plain) && !kept.groups.contains(plain) ? plain
+            : stray != result.places.cend() ? segment(*stray) : QString();
+        if (!was.isEmpty() && !named(kept.groups.first()))
+        {
+            const auto rename = [&](QString &place)
+            {
+                if (groupPlace(place) && segment(place.section(QLatin1Char(':'), 0, 1)) == was)
+                    place.replace(6, was.size(), kept.groups.first());
+            };
+            std::for_each(result.places.begin(), result.places.end(), rename);
+            std::for_each(result.gaps.begin(), result.gaps.end(), rename);
+        }
+    }
     const QStringList stood = sharedNames(kept.groups, groups);
     const QStringList stand = sharedNames(groups, kept.groups);
     if (kept.places.isEmpty() || stood == stand)

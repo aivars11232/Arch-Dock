@@ -404,9 +404,10 @@ bool DockModel::launch(int row)
     {
         return false;
     }
-    // A program that is not installed fails at once rather than later.
+    // A program that is not installed fails at once rather than later. A
+    // command that needs a shell names none, and KDE's launcher runs it.
     const QString program = KIO::DesktopExecParser::executablePath(service->exec());
-    if (program.isEmpty() || QStandardPaths::findExecutable(program).isEmpty())
+    if (!program.isEmpty() && QStandardPaths::findExecutable(program).isEmpty())
     {
         return false;
     }

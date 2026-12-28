@@ -153,8 +153,13 @@ ContainmentItem {
     // another meanwhile, as kept in the bar's settings ("<part>=<icon>").
     function headsAway() {
         const away = {}
-        for (const one of String(Plasmoid.configuration.HeadsAway || "").split(";").filter(one => one.includes("=")))
-            away[one.slice(0, one.lastIndexOf("="))] = decodeURIComponent(one.slice(one.lastIndexOf("=") + 1))
+        for (const one of String(Plasmoid.configuration.HeadsAway || "").split(";").filter(one => one.includes("="))) {
+            // (The part that starts with that icon: its segment may go by
+            // another name by now.)
+            const part = one.slice(0, one.lastIndexOf("=")), start = part.slice(part.indexOf("~"))
+            const cut = groupCuts.includes(part) ? part : groupCuts.find(other => other.slice(other.indexOf("~")) === start)
+            away[cut || part] = decodeURIComponent(one.slice(one.lastIndexOf("=") + 1))
+        }
         return away
     }
     // Lets parts start with other icons ({ <part>: <icon> }), "" for one that
@@ -178,7 +183,7 @@ ContainmentItem {
             return
         }
         const gaps = String(Plasmoid.configuration.AppletGaps || "").split(";").filter(gap => gap.length > 0)
-            .map(gap => [named(gap.slice(0, gap.lastIndexOf(":"))), gap.slice(gap.lastIndexOf(":"))]).filter(gap => gap[0] !== "")
+            .map(gap => [named(root.nameNow(gap.slice(0, gap.lastIndexOf(":")))), gap.slice(gap.lastIndexOf(":"))]).filter(gap => gap[0] !== "")
         Plasmoid.configuration.AppletGaps = gaps.map(gap => gap.join("")).join(";")
         Plasmoid.configuration.Arrangement = places.join(";")
         Plasmoid.configuration.writeConfig()
@@ -642,8 +647,29 @@ ContainmentItem {
     // The widgets and the dock's groups of icons in their order along the
     // bar: as arranged by dragging, then the bar's record for the rest (the
     // dock's groups in the dock's place there).
-    readonly property var arrangement: String(Plasmoid.configuration.Arrangement || "")
+    readonly property var arrangedAs: String(Plasmoid.configuration.Arrangement || "")
         .split(";").filter(token => token.length > 0)
+    readonly property var arrangement: arrangedAs.map(token => nameNow(token)).filter(token => token !== "")
+    // One plain row of icons is called "main"; once it has a neighbour or a look
+    // of its own it goes by its segment's name, and back. What was arranged
+    // under the other name goes on under the one it has now, and before what a
+    // segment that is gone left behind.
+    readonly property string segmentWas: {
+        const segments = dockApplet && dockApplet.barSegments ? dockApplet.barSegments : []
+        const named = arrangedAs.filter(token => token.startsWith("group:")).map(token => token.slice(6).split("~")[0])
+        const held = String(Plasmoid.configuration.GroupOrder || "").split(";")
+        if (segments.length === 1 && held.length === 1 && held[0] !== String(segments[0]) && named.includes(held[0]))
+            return held[0]
+        return segments.length === 0 || named.includes(String(segments[0])) ? "" : named.find(name => !segments.includes(name)) || ""
+    }
+    // ("": the place of a segment that is gone and was called what the row is now.)
+    function nameNow(token) {
+        const name = token.startsWith("group:") ? token.slice(6).split("~")[0] : ""
+        if (name === "" || segmentWas === "")
+            return token
+        const now = String(dockApplet.barSegments[0])
+        return name === segmentWas ? "group:" + now + token.slice(6 + name.length) : name === now ? "" : token
+    }
     readonly property var sequence: {
         const tokens = arrangement.slice()
         const dockId = dockPlasmaApplet ? String(dockPlasmaApplet.id) : ""
@@ -668,9 +694,9 @@ ContainmentItem {
         // its own.
         for (const entry of String(Plasmoid.configuration.AppletGaps || "").split(";")) {
             const colon = entry.lastIndexOf(":")
-            const room = Number(entry.slice(colon + 1))
-            if (colon > 0 && room > 0)
-                gaps[entry.slice(0, colon)] = room
+            const room = Number(entry.slice(colon + 1)), place = colon > 0 ? nameNow(entry.slice(0, colon)) : ""
+            if (place !== "" && room > 0)
+                gaps[place] = room
         }
         return gaps
     }
@@ -694,9 +720,15 @@ ContainmentItem {
     // (Told to the dock a moment later: its answer decides which widgets stand
     // on the look's start piece, and those do not count here.)
     onHoldsWidgetsChanged: Qt.callLater(root.pushHoldsWidgets)
+    // Whether it holds anything but the dock: its launcher, power button and
+    // spacers too.
+    readonly property bool holdsOthers: Array.from(row.children).some(child => Boolean(child.plasmaApplet) && !child.dying)
+    onHoldsOthersChanged: Qt.callLater(root.pushHoldsWidgets)
     function pushHoldsWidgets() {
-        if (root.dockApplet && root.dockApplet.barHasWidgets !== undefined)
-            root.dockApplet.barHasWidgets = root.holdsWidgets
+        if (!root.dockApplet || root.dockApplet.barHasWidgets === undefined)
+            return
+        root.dockApplet.barHasWidgets = root.holdsWidgets
+        root.dockApplet.barHasOthers = root.holdsOthers
     }
     readonly property real wantedThickness: dockApplet && dockApplet.barThicknessWanted !== undefined
         ? Math.max(0, Number(dockApplet.barThicknessWanted)) : 0
@@ -2995,7 +3027,9 @@ ContainmentItem {
         const gapsBefore = passed ? String(Plasmoid.configuration.AppletGaps || "") : entries.join(";")
         Plasmoid.configuration.Arrangement = tokens.join(";")
         Plasmoid.configuration.AppletGaps = entries.join(";")
-        Plasmoid.configuration.HeadsAway = ""
+        const awayBefore = String(Plasmoid.configuration.HeadsAway || "")
+        if (passed)
+            Plasmoid.configuration.HeadsAway = ""
         Plasmoid.configuration.writeConfig()
         if (!Plasmoid.corona || typeof Plasmoid.corona.moveWidget !== "function")
             return
@@ -3023,7 +3057,7 @@ ContainmentItem {
                 continue
             const rest = order.filter(other => other !== token), next = wanted[wanted.indexOf(token) + 1]
             const index = next ? rest.indexOf(next) : rest.length
-            Plasmoid.corona.moveWidget(Plasmoid, applet, index, placesBefore, gapsBefore)
+            Plasmoid.corona.moveWidget(Plasmoid, applet, index, placesBefore, gapsBefore, awayBefore)
             rest.splice(index, 0, token)
             order = rest
         }

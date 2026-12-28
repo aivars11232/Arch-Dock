@@ -257,8 +257,9 @@ Arch Dock's bar host (`arch-dock-bars`) and are being built in steps
 (`docs/repairs/OWNER-LIST-PIECE-9.md`). So far: Panel Studio adds edge panels
 as bars, and profiles and preset trials take them; a bar holds Plasma's own
 widgets beside its dock, inside the panel its look draws along the whole bar,
-its ends the application menu and the system tray's hidden-icons button, and
-Panel Studio's Widgets page adds, orders and removes them; an edge panel made
+its ends the places of the application menu and the power button (where
+neither stands at the bar's end, the system tray's hidden-icons button can
+stand there), and Panel Studio's Widgets page adds, orders and removes them; an edge panel made
 before bars stays a Plasma panel until "Make it an Arch Dock bar" in its
 right-click menu moves it, its widgets and their settings with it (their
 keyboard shortcuts have to be set again, and a system tray moved so starts
@@ -665,12 +666,13 @@ changes no behaviour.
 
 ## What Panel Studio offers
 
-- One panel to a screen edge: Panel Studio adds an edge panel only where no
-  panel stands yet (Arch Dock's, Plasma's or another dock's, as KWin and
-  Plasma report them). Plasma lets panels on one edge cover each other, and
-  places a centred panel or one fitting its content without its offset, so
-  Panel Studio does not add a second panel to an edge; two panels moved to
-  the same corner of one edge and set to a length stand side by side.
+- Arch Dock's own bars stand side by side on one edge, and Panel Studio and
+  the desktop's Add Panel menu add another beside them. An edge is refused
+  only where a panel held by Plasma (its own, or one of Arch Dock's from
+  before bars) or another dock stands, as KWin and Plasma report them: Plasma
+  lets panels on one edge cover each other, and places a centred panel or one
+  fitting its content without its offset. Two such panels moved to the same
+  corner of one edge and set to a length stand side by side.
 - Size > Length offers Fill only while no other switched-on panel or bar
   stands on that edge of that screen, and Edge does not offer an edge another
   switched-on panel fills. For a panel of a saved profile the profile's own
@@ -702,9 +704,9 @@ changes no behaviour.
   Plasma itself reckons it 8 pixels to one side (Arch Dock's usual offset)
   when it places the panel's popups and decides which windows a panel that
   dodges them gives way to.
-- An edge panel of the "empty" type is a plain Plasma panel with no Arch Dock
-  in it; Panel Studio does not create or offer it, though records from older
-  versions keep it.
+- An edge panel of the "empty" type that Plasma holds (from older versions) is
+  a plain Plasma panel with no Arch Dock in it; a new empty edge panel is a bar
+  of Arch Dock's own, which takes icons and widgets.
 - A removed panel goes once Plasma has deleted it for good, also when Arch
   Dock stops and starts again meanwhile. Not when Plasma itself ends or
   restarts first: the panel's widget is then missing for a reason Arch Dock

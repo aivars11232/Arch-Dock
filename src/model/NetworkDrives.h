@@ -3,8 +3,12 @@
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QFile>
 #include <QObject>
+#include <QSocketNotifier>
 #include <QString>
+#include <QStringList>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
@@ -69,10 +73,18 @@ public:
     // not answer, as on one that is not mounted.
     [[nodiscard]] static bool pathExists(const QString &path);
 
+    // This computer's own drives need no asking, but come and go: from now on
+    // it is told when one was mounted or taken off (localDrivesChanged).
+    void watchLocalDrives();
+    // Compares the mounts with those it knew.
+    void lookAtLocalDrives();
+
 signals:
     // A drive that counted as away can be used again, or is no longer
     // mounted.
     void answeredAgain();
+    // Drives of this computer were mounted or taken off at these folders.
+    void localDrivesChanged(const QStringList &mountPoints);
 
 private:
     struct Question;
@@ -80,6 +92,8 @@ private:
     {
         bool network = false;
         bool automount = false;
+        // Mounted on an automount point, by a look at it.
+        bool automounted = false;
         // Its folders are the shares of many servers, each with its own answer.
         bool holdsShares = false;
         // The mount's own number: another one means it was mounted anew.
@@ -107,6 +121,10 @@ private:
     };
 
     [[nodiscard]] static QHash<QString, Mount> readMounts(const QByteArray &table);
+    // The numbers of the mounts of this computer's own drives, by where they
+    // are; without those an automount point mounts, which come and go with
+    // every look at them.
+    [[nodiscard]] static QHash<QString, QByteArray> localDrives(const QHash<QString, Mount> &mounts);
     // Without a mount point for a path on no network drive.
     [[nodiscard]] Share networkShareOf(const QString &path);
     // Starts the question, unless it is open or its answer still counts.
@@ -121,5 +139,12 @@ private:
     QElapsedTimer m_mountsRead;
     // By the folder each is asked about.
     QHash<QString, Drive> m_drives;
+
+    // The kernel tells a program that has the list of mounts open when it
+    // changes.
+    QFile m_mountList;
+    std::unique_ptr<QSocketNotifier> m_mountsWatch;
+    QTimer m_mountsSettle;
+    QHash<QString, QByteArray> m_localDrives;
 };
 }

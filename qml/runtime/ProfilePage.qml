@@ -285,7 +285,14 @@ ColumnLayout {
                 text: modelData.label
                 enabled: root.canManage && root.selected !== null
                     && (modelData.action === "delete" || nameField.text.trim().length > 0)
-                onClicked: root.request(modelData.action, nameField.text.trim())
+                onClicked: {
+                    if (modelData.action !== "delete") {
+                        root.request(modelData.action, nameField.text.trim());
+                        return;
+                    }
+                    deleteQuestion.profile = root.selected;
+                    deleteQuestion.open();
+                }
                 Accessible.name: text
             }
         }
@@ -412,6 +419,21 @@ ColumnLayout {
             if (button === MessageDialog.Ok && panel)
                 root.panelRequest("remove", panel.id);
             panel = null;
+        }
+    }
+    // A deleted profile is gone for good.
+    MessageDialog {
+        id: deleteQuestion
+        objectName: "profile-delete-question"
+        property var profile: null
+        title: qsTr("Delete the profile")
+        text: profile ? qsTr("Delete the profile “%1”?").arg(profile.name) : ""
+        informativeText: qsTr("It cannot be brought back. The panels on your desktop do not change.")
+        buttons: MessageDialog.Ok | MessageDialog.Cancel
+        onButtonClicked: function(button, role) {
+            if (button === MessageDialog.Ok && profile)
+                root.actionRequested("delete", profile.id, profile.revision, "");
+            profile = null;
         }
     }
     FileDialog {

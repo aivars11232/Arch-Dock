@@ -102,7 +102,7 @@ Item {
     readonly property bool barHoldsWidgets: {
         if (!drawsBar)
             return false
-        const bare = ["", "kickoff", "kicker", "kickerdash", "panelspacer", "marginsseparator", "taskmanager", "icontasks"]
+        const bare = ["", "kickoff", "kicker", "kickerdash", "panelspacer", "spacer", "marginsseparator", "taskmanager", "icontasks"]
         const parts = ["lock_logout", "userswitcher"]
         return Array.from((panelDefinition || ({})).barWidgets || []).some(function(widget) {
             const name = (String(widget).split(":")[1] || "").split(".").pop(), part = parts.indexOf(name)

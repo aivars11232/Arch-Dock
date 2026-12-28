@@ -303,6 +303,34 @@ private slots:
         QCOMPARE(drive->asked.load(), asked);
     }
 
+    // This computer's own drives are told of when one is mounted, mounted anew
+    // or taken off, but not one that a look at an automount point mounts.
+    void localDrivesComeAndGo()
+    {
+        const auto drive = std::make_shared<PlayedDrive>();
+        const QByteArray always = "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
+                                  "30 22 0:40 / /misc rw - autofs /etc/auto.misc rw,indirect\n"
+                                  "31 22 0:41 / /disk rw - autofs systemd-1 rw,direct\n";
+        drive->setTable(always);
+        ArchDock::NetworkDrives drives(PlayedDrive::system(drive));
+        drives.watchLocalDrives();
+        QSignalSpy told(&drives, &ArchDock::NetworkDrives::localDrivesChanged);
+        const auto now = [&](const QByteArray &more)
+        {
+            told.clear();
+            drive->setTable(always + more);
+            drives.lookAtLocalDrives();
+            return told.isEmpty() ? QStringList{} : told.takeFirst().first().toStringList();
+        };
+        const QByteArray stick = " 22 8:17 / /run/media/one/My\\040stick rw - vfat /dev/sdb1 rw\n";
+        QCOMPARE(now("40" + stick), QStringList{QStringLiteral("/run/media/one/My stick")});
+        QCOMPARE(now("40" + stick), QStringList{});
+        QCOMPARE(now("44" + stick), QStringList{QStringLiteral("/run/media/one/My stick")});
+        QCOMPARE(now({}), QStringList{QStringLiteral("/run/media/one/My stick")});
+        QCOMPARE(now("50 31 8:33 / /disk rw - ext4 /dev/sdc1 rw\n51 30 11:0 / /misc/cd ro - iso9660 /dev/sr0 ro\n"
+                     "52 22 0:50 / /srv/files rw - nfs4 box:/files rw\n"), QStringList{});
+    }
+
     // A drive that does not answer is waited for once and counts as away
     // until it does; then those who asked are told.
     void aSilentDriveIsAwayUntilItAnswers()

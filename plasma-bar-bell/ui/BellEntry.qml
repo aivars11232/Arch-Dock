@@ -127,7 +127,7 @@ Item {
             wrapMode: TextEdit.Wrap
             text: "<style>a { color: " + Kirigami.Theme.linkColor + "; }</style>" + root.model.body
             visible: String(root.model.body || "").length > 0
-            onLinkActivated: link => Qt.openUrlExternally(link)
+            onLinkActivated: link => BellSource.open(link, root.Window.window)
         }
         Image {
             Layout.row: 3
@@ -158,7 +158,7 @@ Item {
                     // (A button would read tags in it, and fetch the pictures they name.)
                     text: modelData.label.replace(/<[^>]*>/g, "")
                     onClicked: modelData.name.length > 0 ? BellSource.act(root.model.notificationId, modelData.name, root.model.resident)
-                                                         : Qt.openUrlExternally(root.urls[0])
+                                                         : BellSource.open(root.urls[0], root.Window.window)
                 }
             }
         }

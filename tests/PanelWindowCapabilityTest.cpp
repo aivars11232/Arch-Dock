@@ -802,10 +802,14 @@ private:
         }
         if (!panelPresent)
         {
-            // Gone, it is not found, neither by its number nor by its marks.
-            return script.contains(QStringLiteral("String(panelById(%1) ? 1 : 0)").arg(panelNumber)) ? 0
-                : script.contains(QStringLiteral("var candidates = panels();"))                      ? -1
-                                                                                                     : -1003;
+            // Gone, it is not found, neither by its number nor by its marks;
+            // a script that asks learns that Plasma is still loading.
+            const bool loading = desktopCount == 0;
+            return script.contains(QStringLiteral("String(panelById(%1) ? 1 : ").arg(panelNumber))
+                ? (loading && script.contains(QStringLiteral("desktops().length > 0 ? 0 : -1")) ? -1 : 0)
+                : script.contains(QStringLiteral("var candidates = panels();"))
+                ? (loading && script.contains(QStringLiteral("desktops().length === 0) { return -3; }")) ? -3 : -1)
+                : -1003;
         }
         return panelAnswer(script, panelNumber, ownersMark, heldPanel, host, dockPresent, dockId);
     }
@@ -918,7 +922,7 @@ return [printed, own.readConfig('panelType', '')];
             return std::nullopt;
         }
         // Whether the panel is there at all, and whether its dock is.
-        if (script.contains(QStringLiteral("String(panelById(%1) ? 1 : 0)").arg(id)))
+        if (script.contains(QStringLiteral("String(panelById(%1) ? 1 : ").arg(id)))
         {
             return 1;
         }
@@ -2622,6 +2626,14 @@ void PanelWindowCapabilityTest::iconsOnASilentNetworkDriveKeepTheirPlace()
     QTRY_VERIFY(!told.isEmpty());
     QCOMPARE(drawn(), both);
     QVERIFY(backend.addPanelEntries(panel, {more}));
+
+    // A drive of this computer that is mounted or taken off: the panels are
+    // told where one holds something that lies there.
+    told.clear();
+    emit drives.localDrivesChanged({far.path() + QStringLiteral("-too"), QStringLiteral("/run/media/other")});
+    QCOMPARE(told.size(), 0);
+    emit drives.localDrivesChanged({QStringLiteral("/run/media/other"), far.path()});
+    QCOMPARE(told.size(), 1);
 }
 
 // A panel nobody named goes by what it is: given another shape it takes
@@ -6622,8 +6634,19 @@ void PanelWindowCapabilityTest::studioAddsBars()
     QVERIFY(!registry->panelValue("side", "visible").toBool());
     // (With the hidden one, which the bar host knows of too.)
     QTRY_COMPARE(bars(), 4);
-    // Brought back it is a panel along the side, not one 720 pixels thick.
-    QVERIFY(backend.bringBackRemovedPanel(QStringLiteral("built-in:side")).value("success").toBool());
+    // Brought back it is a panel along the side, not one 720 pixels thick; and
+    // the page of new panels shows it, also where it was the selected one still.
+    QVariant asked;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "selectPanel", Q_RETURN_ARG(QVariant, asked),
+                                      Q_ARG(QVariant, QStringLiteral("side"))) && asked.toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "openNewPanelPage", Q_RETURN_ARG(QVariant, asked),
+                                      Q_ARG(QVariant, QStringLiteral("free"))) && asked.toBool());
+    QVERIFY(popup->property("newPanelPicked").toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "performStudioAction", Q_RETURN_ARG(QVariant, asked),
+                                      Q_ARG(QVariant, QStringLiteral("bring-back-panel")),
+                                      Q_ARG(QVariant, (QVariantMap{{"key", "built-in:side"}}))));
+    QCOMPARE(popup->property("selectedPanelId").toString(), QStringLiteral("side"));
+    QVERIFY(!popup->property("newPanelPicked").toBool());
     QVERIFY(registry->panelValue("side", "visible").toBool());
     QCOMPARE(registry->panelValue("side", "width").toInt(), 76);
     QCOMPARE(registry->panelValue("side", "height").toInt(), 720);
@@ -13952,6 +13975,18 @@ void PanelWindowCapabilityTest::noPanelIsTakenForLostWhilePlasmaLoads()
     QCOMPARE(bottomValue(*registry, QStringLiteral("nativeOwnershipToken")).toString(), bus.shell.ownersMark);
     QCOMPARE(finished.count(), 0);
     QVERIFY(window.panelPassesDueForTesting());
+    // Nor when it is switched on or off, or removed, just then.
+    const QString panel = QStringLiteral("bottom");
+    for (const bool on : {true, false})
+    {
+        QVERIFY(!window.setPanelVisible(panel, on));
+        QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, 41);
+        QCOMPARE(bottomValue(*registry, QStringLiteral("nativeOwnershipToken")).toString(), bus.shell.ownersMark);
+    }
+    QVERIFY(!window.removePanel(panel).value(QStringLiteral("success")).toBool());
+    QVERIFY(bottomValue(*registry, QStringLiteral("visible")).toBool());
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, 41);
+    QVERIFY(bus.shell.madeOn.isEmpty());
 
     bus.shell.panelPresent = true;
     bus.shell.dockPresent = true;
@@ -16564,7 +16599,30 @@ void PanelWindowCapabilityTest::anEmptyPanelInvitesOnlyTheDropsItTakes()
         QCOMPARE(shown(QStringLiteral("tasks"), accepts),
                  QStringList({QStringLiteral("No open applications"), QStringLiteral("dialog-information")}));
 
+    // Nothing takes the place of the last icon among a bar's widgets; beside a
+    // launcher or a power button alone there is room for a drop where one is
+    // taken.
+    const QString signs = part("readonly property bool signs: (.*?)\\n\\s*// Along an edge");
+    QVERIFY(!signs.isEmpty());
+    const QJSValue room = engine.evaluate(QStringLiteral(
+        "(function(widgets, others, takesDrops, plasmaEditing) {"
+        "const retries = false, root = { drawsBarSurface: true, barHasWidgets: widgets, barHasOthers: others, plasmaEditing: plasmaEditing };"
+        "return ") + signs + QStringLiteral("; })"));
+    QVERIFY2(room.isCallable(), qPrintable(room.toString()));
+    const auto kept = [&room](bool widgets, bool others, bool takes, bool editing = false)
+    { return room.call({widgets, others, takes, editing}).toBool(); };
+    QVERIFY(!kept(true, true, true) && !kept(true, true, false));
+    QVERIFY(kept(false, true, true) && !kept(false, true, false));
+    QVERIFY(kept(false, false, true) && kept(false, false, false));
+    QVERIFY(kept(true, true, false, true));
+
     const QStringList alone = shown(QStringLiteral("hybrid"), true, true);
+    // It names an entry Plasma's Add Panel menu has.
+    const QJsonObject entry = QJsonDocument::fromJson(sourceText(QStringLiteral("plasma-layout-template-free/metadata.json")).toUtf8())
+                                  .object().value(QStringLiteral("KPlugin")).toObject();
+    QVERIFY2(!entry.value(QStringLiteral("Name")).toString().isEmpty()
+                 && alone.first().contains(QStringLiteral("Add Panel > ") + entry.value(QStringLiteral("Name")).toString()),
+             qPrintable(alone.first()));
     QCOMPARE(alone.last(), QStringLiteral("dialog-information"));
     const QString studio = sourceText(QStringLiteral("qml/runtime/SettingsPopup.qml"));
     for (const QString &button : {QStringLiteral("Free panel"), QStringLiteral("Add to desktop")})
@@ -16663,6 +16721,29 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
     QVERIFY(said(true, 13, 12, 1).startsWith(QStringLiteral("This panel is full: it holds 13 icons")));
     QVERIFY(said(true, 0, 0, 1).startsWith(QStringLiteral("No icon fits on this panel")));
     QVERIFY(said(false, 20, 20, 3).startsWith(QStringLiteral("An edge panel holds at most 20 icons; this one has 20.")));
+    // It is said on the panel, and beside one along a side edge, which is too
+    // narrow for a sentence: in one of the two places, never in both.
+    const QString dock = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml"));
+    const auto shown = [&](const QString &pattern)
+    {
+        return engine.evaluate(QStringLiteral("(function(text, vertical, freeSurface) {"
+                                              "const root = { fullNotice: text, vertical: vertical, freeSurface: freeSurface };"
+                                              "return %1; })")
+            .arg(QRegularExpression(pattern).match(dock).captured(1)));
+    };
+    const QJSValue inside = shown(QStringLiteral("id: fullNoticeBox\\s+visible: ([^\\n]+)"));
+    const QJSValue beside = shown(QStringLiteral("objectName: \"dock-notice-beside\"\\s+active: ([^\\n]+)"));
+    QVERIFY(inside.isCallable() && beside.isCallable());
+    for (const bool vertical : {false, true})
+    {
+        for (const bool free : {false, true})
+        {
+            QCOMPARE(beside.call({QStringLiteral("No"), vertical, free}).toBool(), vertical && !free);
+            QCOMPARE(inside.call({QStringLiteral("No"), vertical, free}).toBool(), !vertical || free);
+            QVERIFY(!beside.call({QString{}, vertical, free}).toBool());
+            QVERIFY(!inside.call({QString{}, vertical, free}).toBool());
+        }
+    }
     // With room for all of them the refusal had another reason.
     QCOMPARE(said(true, 9, 12, 3), QString());
     // While an update runs that is the reason, for a panel's own icons and
@@ -18684,6 +18765,27 @@ void PanelWindowCapabilityTest::emptyEdgePanelSegmentsHoldTheirOwnItems()
     QCOMPARE(bottomIds, ownIds(backend.dockEntries(sharedType)));
     QVERIFY(sharedType == QStringLiteral("tasks") || bottomIds.contains(shared.first()));
     QVERIFY(!bottomIds.contains(items.folderId) && !bottomIds.contains(items.noteId));
+    // An application that is gone (closed, or unpinned) keeps its place in its
+    // segment, and the segments can be changed meanwhile; one that was never
+    // there still cannot be put in.
+    const QString sharing = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    const auto claiming = [&](const QStringList &claimed, const QString &colour) {
+        QVariantList both = twoSegments(*registry->panelDefinition(sharing), claimed);
+        QVariantMap changed = both.last().toMap();
+        changed.insert(QStringLiteral("background"), QStringLiteral("solid"));
+        changed.insert(QStringLiteral("color"), colour);
+        both.last() = changed;
+        return apply(sharing, {{QStringLiteral("segments"), both}});
+    };
+    QVERIFY(claiming({shared.first()}, QStringLiteral("#883322")).value("success").toBool());
+    QCOMPARE(segmentOf(sharing, shared.first()), QStringLiteral("files"));
+    QVERIFY(backend.togglePinnedDockEntry(shared.first()));
+    QVERIFY(!ownIds(backend.dockEntries(QStringLiteral("launcher"))).contains(shared.first()));
+    const QVariantMap recoloured = claiming({shared.first()}, QStringLiteral("#228833"));
+    QVERIFY2(recoloured.value("success").toBool(), qPrintable(recoloured.value("errorMessage").toString()));
+    QCOMPARE(registry->panelDefinition(sharing)->segments.last().entryIds, QStringList{shared.first()});
+    QCOMPARE(claiming({shared.first(), QStringLiteral("foreign-entry")}, QStringLiteral("#222222"))
+                 .value("errorCode").toString(), QStringLiteral("invalid-segment-ownership"));
     // A free row groups its own items, as before.
     const QString free = registry->addFreePanel();
     QVERIFY(apply(free, {{QStringLiteral("layout"), QStringLiteral("horizontal")},
@@ -19739,7 +19841,16 @@ void PanelWindowCapabilityTest::aProfilePutsItsFreePanelBackAsItStood()
              qPrintable(made.value(QStringLiteral("errorCode")).toString()));
     const auto apply = [&] { return profiles->applyProfile(made.value(QStringLiteral("profileId")).toString(), 1); };
 
-    // The panel removed, then the profile applied.
+    // The panel removed (not while Plasma still loads its desktops), then the
+    // profile applied.
+    const int standing = desktop.widgetOf(panel);
+    bus.shell.desktopCount = 0;
+    const QVariantMap refused = window.removePanel(panel);
+    QVERIFY(!refused.value(QStringLiteral("success")).toBool());
+    QCOMPARE(refused.value(QStringLiteral("errorCode")).toString(), QStringLiteral("owned-host-query-failed"));
+    QVERIFY(registry->panelIds().contains(panel));
+    QCOMPARE(desktop.widgetOf(panel), standing);
+    bus.shell.desktopCount.reset();
     QVERIFY(window.removePanel(panel).value(QStringLiteral("success")).toBool());
     QCOMPARE(desktop.widgetOf(panel), -1);
     const QVariantMap applied = apply();
@@ -22530,7 +22641,7 @@ return done.join(", ");
             "   dockGroups: [] })"));
         script.evaluate(QStringLiteral("var row = { children: [] }"));
         const QJSValue plasmoid = script.evaluate(QStringLiteral(
-            "({ configuration: { Arrangement: '10;group:a;9', AppletGaps: '9:30', writeConfig() {} },"
+            "({ configuration: { Arrangement: '10;group:a;9', AppletGaps: '9:30', HeadsAway: 'group:a~x=y', writeConfig() {} },"
             "   applets: [1, 2, 3, 4, 5, 9, 10].map(id => ({ id: id })),"
             "   corona: { asked: [], removeWidget(bar, applet) { this.asked.push(['remove', applet.id]) },"
             "             moveWidget(bar, applet, ...rest) { this.asked.push(['move', applet.id, ...rest]) } } })"));
@@ -22560,7 +22671,10 @@ return done.join(", ");
         const QJSValue moved = barFunction(QStringLiteral("applyPlan")).call({slot, plan});
         QVERIFY2(!moved.isError(), qPrintable(moved.toString()));
         QCOMPARE(barState(), QStringLiteral(
-            R"(["9;10;group:a","10:12",[["remove",9],["move",9,0,"10;group:a;9","9:30"]]])"));
+            R"(["9;10;group:a","10:12",[["remove",9],["move",9,0,"10;group:a;9","9:30","group:a~x=y"]]])"));
+        // What the parts of a group start with again is forgotten by a move, and
+        // given back should Arch Dock refuse it.
+        QCOMPARE(plasmoid.property(QStringLiteral("configuration")).property(QStringLiteral("HeadsAway")).toString(), QString());
 
         // A group without icons just now is not in the plan: it keeps its
         // place and its free room, whatever is moved round it.
