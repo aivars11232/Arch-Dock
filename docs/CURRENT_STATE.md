@@ -222,6 +222,39 @@ Round eleven, corrected:
 Left as it is: a 3D icon's kept model files are not cleaned up; they are small and
 used again.
 
+Round twelve, corrected:
+
+- **Screens shown larger than 100 %**: a canvas hands out its pixels as the
+  screen's own, more than its size says. A theme drawn as a skin or a baked
+  platform fell back to the plain look (`AlphaHitMask.qml`), a panelpaper's relief
+  was the enlarged corner of its picture, and a moving stand was drawn too large and
+  cut off from its second turn on (`IconScene.qml`). Between a panelpaper's repeats
+  a thin line of the panel's colour showed; they are laid in whole pixels of the
+  screen (`PanelProcedural2D.paintPicture`).
+- **Flat stands in Metallic, Plate and the glass looks** showed four quarters: the
+  corners of a texture that does not meet itself lay on the stand's middle. The
+  texture's middle lies there now, as on a 3D stand (`fillTexture`).
+- **A data folder that is a link** is followed wherever Arch Dock checks that a file
+  lies inside it: profiles, presets, backups and kept pictures
+  (`src/persistence/FollowedPath.h`).
+- **Damaged artwork** chosen as a theme was put on the panel as an empty picture; it
+  is refused and the theme on the panel stays (`PanelRegistry::importTheme`).
+- **A picture that is refused** in Panel Studio left the panel without the one it had.
+- **A small drawing (SVG)** is read at the size it is used at, not at its own few
+  pixels (`ThemeAssetProcessingRequest::decodeSize`).
+- **A list of tasks on a bar that fits its content** was as short as one icon. What
+  fills a bar asks for its own length there (`fillsAsk`, `Bar.fittingLength`).
+- **A hiding bar** went away under the pointer while it was edited, or while one of
+  its widgets' windows was open (`BarCorona::widgetWindowIsFor`).
+- **A short panel at the edge of a screen** was taken for one at another edge, so a
+  second panel could be offered its place: Plasma's own answer counts first
+  (`occupiedEdgesOfScreen`).
+- **A panel Plasma moves to another screen** is brought back to its own, asked once
+  for each place (`onAnotherScreen`).
+- **More files dropped on a small panel than fit** went without a word; the notice
+  stands beside the panel, and says how many were taken.
+- **The names in an opened folder** stay on the screen.
+
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
 - **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and

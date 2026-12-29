@@ -873,6 +873,12 @@ void BarCorona::setWidgetWindow(QObject *containment, const QRect &area)
     Q_EMIT widgetWindowChanged(area);
 }
 
+bool BarCorona::widgetWindowIsFor(const QString &barId) const
+{
+    const auto *bar = qobject_cast<const Plasma::Containment *>(m_widgetWindowBar.data());
+    return bar && !m_widgetWindow.isEmpty() && this->barId(bar) == barId;
+}
+
 void BarCorona::trimMenus(Plasma::Applet *applet)
 {
     // A bar's widgets are its record's: what Plasma's menus offer that the

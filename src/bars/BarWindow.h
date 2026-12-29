@@ -56,6 +56,9 @@ public:
 
     // How long the bar's widgets want it to be along its edge.
     [[nodiscard]] int wantedLength() const;
+    // The same with what a widget that fills its free room (a list of tasks)
+    // would like: how long a bar set to the length of what it holds is.
+    [[nodiscard]] int fittingLength() const;
     // How deep it asks to be for its widgets to stand inside its look (0: as
     // deep as it was set).
     [[nodiscard]] int wantedThickness() const;
@@ -124,6 +127,7 @@ public:
 
 Q_SIGNALS:
     void wantedLengthChanged();
+    void fittingLengthChanged();
     void wantedThicknessChanged();
     void wantedReachChanged();
     void wantedEdgeReachChanged();

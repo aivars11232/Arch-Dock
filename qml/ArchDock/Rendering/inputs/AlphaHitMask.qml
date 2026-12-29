@@ -156,6 +156,10 @@ Item {
         renderStrategy: Canvas.Immediate
         renderTarget: Canvas.Image
 
+        // The screen's own pixels to one of the panel's.
+        readonly property real ratio: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+        onRatioChanged: if (root.cacheReady) root.resetCache()
+
         onImageLoaded: {
             if (isImageLoaded(root.source))
                 requestPaint()
@@ -167,6 +171,10 @@ Item {
             const context = getContext("2d")
             context.reset()
             context.clearRect(0, 0, width, height)
+            // One pixel of the mask for one of the panel's: what is read back
+            // is counted in the screen's own, of which there are more where
+            // the screen is shown larger.
+            context.scale(1 / ratio, 1 / ratio)
             const source = root.sourceRect
             const verticalScale = height / source.height
             const startWidth = root.fixedStart * verticalScale

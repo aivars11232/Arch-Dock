@@ -2697,12 +2697,12 @@ PlasmoidItem {
                     }
                 }
 
-                // A bar or panel along a side edge is too narrow for a
-                // sentence: there the notice opens beside it, as an icon's
-                // name does.
+                // A bar or panel along a side edge, or one with room for an
+                // icon or two only, is too small for a sentence: there the
+                // notice opens beside it, as an icon's name does.
                 Loader {
                     objectName: "dock-notice-beside"
-                    active: root.fullNotice.length > 0 && root.vertical && !root.freeSurface
+                    active: root.fullNotice.length > 0 && fullNoticeBox.beside
                     sourceComponent: NameTipHost {
                         text: root.fullNotice
                         panelEdge: root.drawnEdge
@@ -2712,7 +2712,10 @@ PlasmoidItem {
 
                 Rectangle {
                     id: fullNoticeBox
-                    visible: root.fullNotice.length > 0 && !(root.vertical && !root.freeSurface)
+                    readonly property bool fits: height <= parent.height
+                        && fullNoticeText.contentWidth <= fullNoticeText.width + 0.5
+                    readonly property bool beside: !root.freeSurface && (root.vertical || !fits)
+                    visible: root.fullNotice.length > 0 && !beside
                     anchors.centerIn: parent
                     width: Math.min(parent.width - 2 * Kirigami.Units.largeSpacing,
                                     fullNoticeText.implicitWidth + 2 * Kirigami.Units.largeSpacing)

@@ -3,6 +3,9 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -162,6 +165,45 @@ private slots:
         QVERIFY(write(config, "mine")); QVERIFY(write(backups + "/restore.json", "{}"));
         QVERIFY(!service.recover(&error)); QCOMPARE(error, QString("backup-unsafe-path"));
         QCOMPARE(read(config), QByteArray("mine")); QVERIFY(service.recoveryPending());
+    }
+    // Arch Dock's own folders and its settings file are followed to where they
+    // really are: a home folder on another drive is often a link.
+    void whatIsALinkOnThisComputerIsBackedUp_data() {
+        QTest::addColumn<QString>("link");
+        QTest::newRow("the data folder") << "data";
+        QTest::newRow("Arch Dock's own folder in it") << "own";
+        QTest::newRow("the settings folder") << "config";
+        QTest::newRow("the settings file") << "file";
+    }
+    void whatIsALinkOnThisComputerIsBackedUp() {
+        QFETCH(QString, link);
+        QTemporaryDir dir;
+        const auto before = qgetenv("XDG_DATA_HOME");
+        const auto restore = qScopeGuard([&before] {
+            before.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", before);
+        });
+        qputenv("XDG_DATA_HOME", QFile::encodeName(dir.filePath("data")));
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, dir.filePath("config"));
+        const QString own = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        const QString config = QSettings().fileName();
+        QVERIFY(own.startsWith(dir.filePath("data/"))); QVERIFY(config.startsWith(dir.filePath("config/")));
+        const QString linked = link == "own" ? own : link == "file" ? config : dir.filePath(link);
+        QVERIFY(QDir().mkpath(QFileInfo(linked).absolutePath()));
+        if (link == "file") QVERIFY(write(dir.filePath("drive"), {}));
+        else QVERIFY(QDir().mkpath(dir.filePath("drive")));
+        QVERIFY(QFile::link(dir.filePath("drive"), linked));
+        QVERIFY(write(config, "mine")); QVERIFY(write(own + "/profiles/profile-one.json", "{}"));
+
+        ConfigurationBackup service; QString error;
+        const auto id = service.capture("profile-apply", &error);
+        QVERIFY2(!id.isEmpty(), qPrintable(error));
+        QCOMPARE(service.backups(), QStringList{id});
+        QVERIFY(write(config, "other")); QVERIFY(QFile::remove(own + "/profiles/profile-one.json"));
+        QVERIFY2(service.restore(id, &error), qPrintable(error));
+        QCOMPARE(read(config), QByteArray("mine"));
+        QCOMPARE(read(own + "/profiles/profile-one.json"), QByteArray("{}"));
+        QVERIFY(QFileInfo(linked).isSymLink());
+        QVERIFY(service.prune(5, &error));
     }
     void symlinkAndOversizeDataAreRefused() {
         QTemporaryDir dir; const auto path = dir.filePath("config/arch.conf");

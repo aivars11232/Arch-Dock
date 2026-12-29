@@ -303,6 +303,47 @@ private slots:
         QVERIFY(QFile::link(obstruction, path));
         QVERIFY(!store.save(profile));
     }
+    // The profiles' usual folder, and one a profile is exported to or imported
+    // from, may lie behind a link: a home folder on another drive often does.
+    void aFolderThatIsALinkIsFollowed()
+    {
+        QTemporaryDir directory;
+        QVERIFY(QDir(directory.path()).mkdir("drive"));
+        QVERIFY(QFile::link(directory.filePath("drive"), directory.filePath("linked")));
+        const auto before = qgetenv("XDG_DATA_HOME");
+        const auto restore = qScopeGuard([&before] {
+            before.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", before);
+        });
+        qputenv("XDG_DATA_HOME", QFile::encodeName(directory.filePath("linked")));
+        ProfileStore store;
+        QString error;
+        QStringList diagnostics;
+        const auto created = store.create("Created", example().panels, &error);
+        QVERIFY2(created.has_value(), qPrintable(error));
+        QCOMPARE(store.profiles(&diagnostics).size(), 1);
+        QCOMPARE(diagnostics, QStringList{});
+
+        // Its artwork lies behind the link as well.
+        const QString artwork = directory.filePath("linked/panel.svg");
+        const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'/>";
+        QVERIFY(writeBytes(artwork, svg));
+        auto panels = example().panels;
+        panels.first().surface.themeAsset = QUrl::fromLocalFile(artwork).toString();
+        const auto dressed = store.create("Dressed", panels, &error);
+        QVERIFY2(dressed.has_value(), qPrintable(error));
+        const QString path = directory.filePath("linked/export.json");
+        QVERIFY2(store.exportProfile(dressed->id, dressed->revision, path, &error), qPrintable(error));
+        QVERIFY(QFileInfo::exists(directory.filePath("drive/export.json")));
+        const auto imported = store.importProfile(path, "Imported", &error);
+        QVERIFY2(imported.has_value(), qPrintable(error));
+        QFile copied(QUrl(imported->panels.first().surface.themeAsset).toLocalFile());
+        QVERIFY(copied.open(QIODevice::ReadOnly));
+        QCOMPARE(copied.readAll(), svg);
+        // A file that is a link itself is still no profile.
+        QVERIFY(QFile::link(path, directory.filePath("linked/other.json")));
+        QVERIFY(!store.importProfile(directory.filePath("linked/other.json"), {}, &error));
+        QCOMPARE(error, QString("profile-file-not-regular"));
+    }
     void crudPersistsAndRejectsStaleActions()
     {
         QTemporaryDir directory;

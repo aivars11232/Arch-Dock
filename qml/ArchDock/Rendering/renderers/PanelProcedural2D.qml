@@ -413,7 +413,7 @@ Item {
             // whatever the panel's size: each repeat twice as tall as the
             // band is wide, the band showing the middle of it; in relief,
             // the repeat already shaded for it.
-            const source = reliefWanted && shadedData !== null ? shadedData : String(materialSource)
+            const shaded = reliefWanted ? shadedData : null
             // Down a side band the repeats run along it: laid in the band's
             // own frame, turned a quarter (a point (u, v) there lands at the
             // screen's (-v, u)).
@@ -425,9 +425,20 @@ Item {
             if (turned)
                 context.rotate(Math.PI / 2)
             context.globalCompositeOperation = "source-atop"
-            for (let y = y0 - repeatHeight / 2; y < y0 + across; y += repeatHeight)
-                for (let x = x0; x < x0 + along; x += repeatWidth)
-                    context.drawImage(source, x, y, repeatWidth, repeatHeight)
+            // Laid in whole pixels of the screen, each repeat to where the
+            // next one begins: a pixel shared by two lets the band's own
+            // colour through, a line across it. A shaded repeat has the
+            // screen's own pixels and is copied as it is.
+            const ratio = embossTile.ratio, copied = shaded !== null && embossTile.shrink === 1
+            const oneLong = copied ? shaded.width : Math.max(1, Math.round(repeatWidth * ratio))
+            const oneHigh = copied ? shaded.height : Math.max(1, Math.round(repeatHeight * ratio))
+            context.scale(1 / ratio, 1 / ratio)
+            for (let y = Math.floor((y0 - repeatHeight / 2) * ratio); y < (y0 + across) * ratio; y += oneHigh)
+                for (let x = Math.floor(x0 * ratio); x < (x0 + along) * ratio; x += oneLong)
+                    if (copied)
+                        context.drawImage(shaded, x, y)
+                    else
+                        context.drawImage(shaded !== null ? shaded : String(materialSource), x, y, oneLong, oneHigh)
             context.restore()
         }
         // None round a band, which fills its panel's depth (as in onPaint).
@@ -451,8 +462,10 @@ Item {
     // light from the top left and the viewer's own reflection, so a
     // stone's upper edge is lit and its lower edge shadowed. Relief depth
     // is the strength; with the dark parts raised the map is turned round.
-    // A level stretch keeps its colour.
-    function shadeHeights(context, w, h) {
+    // A level stretch keeps its colour. `perPixel`: how many of the canvas's
+    // pixels one of the panel's takes, so that a slope is as bright on any
+    // screen.
+    function shadeHeights(context, w, h, perPixel) {
         if (w < 3 || h < 3)
             return null
         const data = context.getImageData(0, 0, w, h)
@@ -468,9 +481,9 @@ Item {
             t = Math.max(0, Math.min(1, t))
             heights[i] = flip * t * t * (3 - 2 * t)
         }
-        const reach = Math.max(1, Math.round(1 + pictureSmoothing * 3))
+        const reach = Math.max(1, Math.round((1 + pictureSmoothing * 3) * perPixel))
         // The Sobel filter's sum is 8 heights wide over 2 * reach pixels.
-        const scale = (3 + pictureDepth * 45) / (8 * reach)
+        const scale = (3 + pictureDepth * 45) * perPixel / (8 * reach)
         // The light, from the top left and above; the half-way vector
         // between it and the viewer for the shine.
         const lx = -0.55, ly = -0.55, lz = 0.63
@@ -985,12 +998,17 @@ Item {
     }
     // One repeat of the picture, shaded for its relief, drawn in software
     // (its pixels can be read back) and handed to the panel's canvas as
-    // pixels it draws like a picture.
+    // pixels it draws like a picture. The repeat of a long thin picture,
+    // longer than any panel, is shaded smaller and drawn at its full length.
     Canvas {
         id: embossTile
+        // The screen's own pixels to one of the panel's.
+        readonly property real ratio: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+        readonly property real shrink: Math.min(1, 4096 / (Math.max(root.tileWidth, root.tileHeight) * ratio))
+        onRatioChanged: refresh()
         visible: false
-        width: root.tileWidth
-        height: root.tileHeight
+        width: shrink < 1 ? Math.max(3, Math.round(root.tileWidth * shrink)) : root.tileWidth
+        height: shrink < 1 ? Math.max(3, Math.round(root.tileHeight * shrink)) : root.tileHeight
         renderTarget: Canvas.Image
         renderStrategy: Canvas.Immediate
         function refresh() {
@@ -1013,8 +1031,13 @@ Item {
             context.reset()
             if (!root.reliefWanted || !isImageLoaded(root.materialSource) || width < 3 || height < 3)
                 return
-            context.drawImage(String(root.materialSource), 0, 0, width, height)
-            root.shadedData = root.shadeHeights(context, Math.floor(width), Math.floor(height))
+            // To its last whole pixel, so that no edge of it is half there.
+            const long = Math.round(width * ratio), high = Math.round(height * ratio)
+            context.save()
+            context.scale(1 / ratio, 1 / ratio)
+            context.drawImage(String(root.materialSource), 0, 0, long, high)
+            context.restore()
+            root.shadedData = root.shadeHeights(context, long, high, shrink * ratio)
         }
     }
 

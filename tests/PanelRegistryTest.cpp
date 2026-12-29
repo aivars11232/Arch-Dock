@@ -540,6 +540,7 @@ private slots:
     void persistsReducedMotionPreference();
     void persistsStudioThemeChoice();
     void importsPicturesIntoArchDocksOwnFolder();
+    void smallDrawingsAreImportedSharp();
     void keepsPicturesAsLocalFiles();
     void importsTurnedPhotosUpright();
     void importsGreyPicturesInColour();
@@ -570,6 +571,8 @@ private slots:
     void importsVersionTwoThemePackageWithSafeFallback();
     void artworkImportPersistenceFailure_data();
     void artworkImportPersistenceFailure();
+    void damagedArtworkKeepsTheTheme_data();
+    void damagedArtworkKeepsTheTheme();
     void artworkClearPersistenceFailure();
     void usesManagedVersionTwoCapabilitiesAndRendererFallback();
     void analyzesAdaptive2DThemeArtwork();
@@ -577,6 +580,7 @@ private slots:
     void importsPicturesThroughALinkedFolder();
     void retainsSceneSourcesWithoutExternalConversion();
     void rendersResponsivePanelSkins();
+    void generatedRenderHistoryIsBoundedAndProtectsReferences_data();
     void generatedRenderHistoryIsBoundedAndProtectsReferences();
     void doesNotExecuteExternalRenderers();
 
@@ -4105,6 +4109,66 @@ void PanelRegistryTest::importsPicturesIntoArchDocksOwnFolder()
     }
 }
 
+// A drawing has no size of its own: a small one is drawn large enough to
+// cover a panel, not blown up from an icon's few pixels.
+void PanelRegistryTest::smallDrawingsAreImportedSharp()
+{
+    PanelRegistry registry;
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    struct Drawing { const char *name; QSize size; QSize copy; };
+    for (const Drawing &drawing : {Drawing{"small", {48, 48}, {1024, 1024}}, Drawing{"flat", {60, 20}, {1024, 341}},
+                                   Drawing{"middle", {1500, 300}, {1500, 300}}, Drawing{"large", {4096, 1024}, {2048, 512}}})
+    {
+        const QString path = source.filePath(QString::fromLatin1(drawing.name) + QStringLiteral(".svg"));
+        QVERIFY(writeText(path, QStringLiteral("<svg xmlns='http://www.w3.org/2000/svg' width='%1' height='%2'>"
+            "<rect width='%1' height='%2' fill='#ffffff'/><rect width='%3' height='%2' fill='#000000'/></svg>")
+            .arg(drawing.size.width()).arg(drawing.size.height()).arg(drawing.size.width() * 0.51).toUtf8()));
+        const QVariantMap imported = registry.importPicture(QUrl::fromLocalFile(path));
+        QVERIFY2(imported.value(QStringLiteral("success")).toBool(),
+                 qPrintable(imported.value(QStringLiteral("message")).toString()));
+        const QImage copy(QUrl(imported.value(QStringLiteral("url")).toString()).toLocalFile());
+        QVERIFY2(copy.size() == drawing.copy, drawing.name);
+        int between = 0;
+        for (int x = 0; x < copy.width(); ++x)
+        {
+            const int grey = qGray(copy.pixel(x, copy.height() / 2));
+            between += grey > 8 && grey < 247;
+        }
+        QVERIFY2(between <= 4, qPrintable(QStringLiteral("%1: %2 px between black and white")
+            .arg(QLatin1String(drawing.name)).arg(between)));
+        QCOMPARE(qGray(copy.pixel(copy.width() / 4, copy.height() / 2)), 0);
+        QCOMPARE(qGray(copy.pixel(copy.width() * 3 / 4, copy.height() / 2)), 255);
+    }
+    // So is a panel's skin drawn from one, which fills the panel. Tiles keep
+    // the size the drawing gives itself.
+    const QString panel = QStringLiteral("bottom");
+    registry.setPanelValue(panel, QStringLiteral("width"), 640);
+    registry.setPanelValue(panel, QStringLiteral("height"), 80);
+    QVERIFY(registry.importTheme(panel, QUrl::fromLocalFile(source.filePath(QStringLiteral("small.svg")))));
+    for (const char *fit : {"cover", "contain", "stretch", "tile"})
+    {
+        registry.setPanelValue(panel, QStringLiteral("themeFit"), QString::fromLatin1(fit));
+        QVERIFY(registry.renderTheme(panel, 640, 80, 1.0, true));
+        QTRY_COMPARE(registry.panelValue(panel, QStringLiteral("themeRenderFit")).toString(), QString::fromLatin1(fit));
+        QTRY_COMPARE(registry.panelValue(panel, QStringLiteral("themeRenderOutcome")).toString(), QStringLiteral("ready"));
+        const QImage skin(QUrl(registry.panelValue(panel, QStringLiteral("themeAsset")).toString()).toLocalFile());
+        QCOMPARE(skin.size(), QSize(640, 80));
+        int between = 0;
+        int edges = 0;
+        for (int x = 1; x < skin.width(); ++x)
+        {
+            const QColor now = skin.pixelColor(x, 20);
+            between += now.alpha() == 255 && now.red() > 8 && now.red() < 247;
+            edges += now.alpha() == 255 && now.red() >= 128 && skin.pixelColor(x - 1, 20).red() < 128;
+        }
+        const int repeats = QLatin1String(fit) == QLatin1String("tile") ? 13 : 1;
+        QVERIFY2(edges == repeats, qPrintable(QStringLiteral("%1: %2 edges").arg(QLatin1String(fit)).arg(edges)));
+        QVERIFY2(between <= 2 * repeats, qPrintable(QStringLiteral("%1: %2 px between black and white")
+            .arg(QLatin1String(fit)).arg(between)));
+    }
+}
+
 void PanelRegistryTest::keepsPicturesAsLocalFiles()
 {
     PanelRegistry registry;
@@ -5335,6 +5399,53 @@ void PanelRegistryTest::artworkImportPersistenceFailure()
     QVERIFY(QFileInfo(QUrl(reloaded.panelValue("bottom", "themeSource").toString()).toLocalFile()).isFile());
 }
 
+void PanelRegistryTest::damagedArtworkKeepsTheTheme_data()
+{
+    QTest::addColumn<bool>("builtIn");
+    QTest::newRow("a built-in theme") << true;
+    QTest::newRow("an imported theme") << false;
+}
+
+// A picture that names its size but breaks off after it: nothing of it can
+// be drawn, so the panel keeps the look it has.
+void PanelRegistryTest::damagedArtworkKeepsTheTheme()
+{
+    QFETCH(bool, builtIn);
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    QImage picture(256, 256, QImage::Format_RGB32);
+    for (int y = 0; y < 256; ++y)
+        for (int x = 0; x < 256; ++x) picture.setPixel(x, y, qRgb(x * y % 251, x * 7 % 255, y * 13 % 253));
+    const QString path = source.filePath(QStringLiteral("broken.png"));
+    QVERIFY(picture.save(path));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadWrite));
+    QVERIFY(file.resize(file.size() / 3));
+    file.close();
+    QVERIFY(QImage(path).isNull());
+
+    PanelRegistry registry;
+    if (builtIn)
+        registry.setPanelValue("bottom", "panelThemeId", "sci-fi-chassis-blue");
+    else
+        QVERIFY(registry.importTheme("bottom", QUrl::fromLocalFile(QFINDTESTDATA("fixtures/theme-v2/valid-skinned2d-states.json"))));
+    QTRY_VERIFY(registry.panelValue("bottom", "themeRenderOutcome").toString() != QStringLiteral("rendering"));
+    auto previous = registry.panelSnapshot("bottom");
+    const QDir packages(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/themes/bottom/packages");
+    const auto entries = packages.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+
+    QVERIFY(!registry.importTheme("bottom", QUrl::fromLocalFile(path)));
+    auto now = registry.panelSnapshot("bottom");
+    QVERIFY2(now.value("themeStatus").toString().contains("kept"), qPrintable(now.value("themeStatus").toString()));
+    for (const QString &key : {QString("themeStatus"), QString("settingsRevision")})
+    {
+        previous.remove(key);
+        now.remove(key);
+    }
+    QCOMPARE(now, previous);
+    QCOMPARE(packages.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), entries);
+}
+
 void PanelRegistryTest::artworkClearPersistenceFailure()
 {
     PanelRegistry registry;
@@ -5909,8 +6020,21 @@ void PanelRegistryTest::rendersResponsivePanelSkins()
     QVERIFY(tileImage.pixelColor(43, 3).red() > tileImage.pixelColor(43, 3).blue());
 }
 
+void PanelRegistryTest::generatedRenderHistoryIsBoundedAndProtectsReferences_data()
+{
+    QTest::addColumn<bool>("linked");
+    QTest::newRow("a data folder") << false;
+    QTest::newRow("a data folder that is a link") << true;
+}
+
 void PanelRegistryTest::generatedRenderHistoryIsBoundedAndProtectsReferences()
 {
+    QFETCH(bool, linked);
+    QTemporaryDir drive;
+    QVERIFY(drive.isValid() && QDir(drive.path()).mkdir("data"));
+    QVERIFY(QFile::link(drive.filePath("data"), drive.filePath("linked")));
+    const ScopedEnvironmentVariable dataHome(QByteArrayLiteral("XDG_DATA_HOME"),
+        linked ? drive.filePath("linked").toUtf8() : qgetenv("XDG_DATA_HOME"));
     QTemporaryDir sourceDirectory;
     QVERIFY(sourceDirectory.isValid());
     const QString sourcePath = sourceDirectory.filePath("design.png");

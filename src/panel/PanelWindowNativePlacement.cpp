@@ -54,6 +54,15 @@ ArchDock::EdgePanel edgePanelFrom(const QString &panelId, int screenIndex,
                 == QLatin1String("fill")};
 }
 
+// Whether a window there is shown on another screen than its own.
+bool onAnotherScreen(const QRectF &frame, int ownScreen)
+{
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    const auto shows = [&frame](const QScreen *screen) { return QRectF(screen->geometry()).contains(frame.center()); };
+    return ownScreen >= 0 && ownScreen < screens.size() && !shows(screens.at(ownScreen)) &&
+        std::any_of(screens.cbegin(), screens.cend(), shows);
+}
+
 QRect panelGeometryForVisibility(const QRect &screenGeometry,
                                  const ArchDock::NativePanelPlacement &placement)
 {
@@ -587,23 +596,18 @@ ArchDock::EdgePlanPanel PanelWindow::edgePlanPanel(const QString &panelId,
     {
         return panel;
     }
-    const auto report = m_nativeHostReports.constFind(panelId);
-    if (report != m_nativeHostReports.cend() && !report->windowId.isEmpty())
+    if (const std::optional<QRectF> frame = nativePanelFrame(panelId); frame && frame->intersects(QRectF(screen)))
     {
-        const QHash<QString, QRectF> frames = m_windowWatcher.nativePanelFrames();
-        const auto frame = frames.constFind(report->windowId);
-        if (frame != frames.cend())
+        panel.frame = alongEdge(*frame, screen, sideEdge);
+        panel.depth = qRound(sideEdge ? frame->width() : frame->height());
+        panel.clearance = qMax(0, clearanceFrom(edge, *frame, screen));
+        // Its icons need what its window has now and what its row still
+        // lacks, or has to spare, where its dock tells that.
+        if (panel.grows)
         {
-            panel.frame = alongEdge(*frame, screen, sideEdge);
-            panel.depth = qRound(sideEdge ? frame->width() : frame->height());
-            panel.clearance = qMax(0, clearanceFrom(edge, *frame, screen));
-            // Its icons need what its window has now and what its row
-            // still lacks, or has to spare, where its dock tells that.
-            if (panel.grows)
-            {
-                panel.wantedLength = panel.frame->length +
-                    (report->natural > 0 && report->slot > 0 ? report->natural - report->slot : 0);
-            }
+            const NativeHostReport report = m_nativeHostReports.value(panelId);
+            panel.wantedLength = panel.frame->length +
+                (report.natural > 0 && report.slot > 0 ? report.natural - report.slot : 0);
         }
     }
     const auto asked = m_nativeEdgeAsked.constFind(panelId);
@@ -688,6 +692,15 @@ QList<ArchDock::EdgePlanEntry> PanelWindow::nativeEdgePlan(const QString &edge, 
     return ArchDock::planEdge(sideEdge ? screen.height() : screen.width(), panels, walls);
 }
 
+std::optional<QRectF> PanelWindow::nativePanelFrame(const QString &panelId) const
+{
+    const auto report = m_nativeHostReports.constFind(panelId);
+    const QHash<QString, QRectF> frames = m_windowWatcher.nativePanelFrames();
+    const auto frame = report == m_nativeHostReports.cend() || report->windowId.isEmpty()
+        ? frames.cend() : frames.constFind(report->windowId);
+    return frame == frames.cend() ? std::nullopt : std::optional(*frame);
+}
+
 void PanelWindow::planEdgesAgain()
 {
     // Never while an update holds changes: once it lets go of them. Never
@@ -750,13 +763,30 @@ void PanelWindow::planEdgesAgain()
         {
             continue;
         }
+        // Plasma numbers its screens from the main one on, and its panels go
+        // by those numbers: with another main screen a panel shows on another
+        // than its own. Plasma is asked once to bring it back from there.
+        bool astray = false;
+        if (const std::optional<QRectF> frame = nativePanelFrame(panelId))
+        {
+            const std::pair place(m_nativeHostReports.value(panelId).windowId, *frame);
+            if (!onAnotherScreen(*frame, screenIndexForPanel(panelId)))
+            {
+                m_broughtBackFrom.remove(panelId);
+            }
+            else if (panelId != tried && m_broughtBackFrom.value(panelId) != place)
+            {
+                astray = true;
+                m_broughtBackFrom.insert(panelId, place);
+            }
+        }
         const ArchDock::NativePanelPlacementResult planned = normalizedNativePanelPlacement(panelId, {});
         if (!planned.placement)
         {
             continue;
         }
         const ArchDock::NativePanelPlacement &placement = *planned.placement;
-        if (!elsewhere && placement.offset == asked->written.offset && placement.alignment == asked->alignment &&
+        if (!elsewhere && !astray && placement.offset == asked->written.offset && placement.alignment == asked->alignment &&
             placement.minimumLength == asked->minimumLength && placement.maximumLength == asked->maximumLength &&
             placement.growsWithContent == asked->grows &&
             (placement.thickerStays || placement.thickness == asked->thickness))

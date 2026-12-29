@@ -2795,12 +2795,14 @@ Window {
         });
     }
     // The choice a part had before "Imported picture" was picked with no
-    // picture to import yet: put back when the chooser is cancelled.
+    // picture to import yet: put back when the chooser is cancelled or the
+    // picture is refused, unless something else was chosen meanwhile.
     property var pictureFallback: null
     function dropPictureFallback() {
         const fallback = pictureFallback;
         pictureFallback = null;
-        if (!fallback || String(panelValue(pictureFor[fallback.key] || "", "")).length)
+        if (!fallback || String(panelValue(pictureFor[fallback.key] || "", "")).length
+                || String(panelValue(fallback.key, "")) !== "picture")
             return;
         changeWhole(function() {
             root.setLook(fallback.key, fallback.value);
@@ -2816,6 +2818,8 @@ Window {
             return;
         const imported = panelRegistry.importPicture(url);
         if (!imported || imported.success !== true) {
+            // First, for a look put back clears the message.
+            dropPictureFallback();
             studioError = String(imported && imported.message ? imported.message
                 : qsTr("The picture could not be imported."));
             return;

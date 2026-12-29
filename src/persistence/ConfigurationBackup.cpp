@@ -1,6 +1,7 @@
 // ConfigurationBackup: capture, restore, interrupted-restore recovery and
 // pruning of configuration snapshots.
 #include "ConfigurationBackup.h"
+#include "FollowedPath.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -173,11 +174,11 @@ QJsonObject validate(const QString &root, const QString &id,
 }
 
 QString ConfigurationBackup::defaultRoot()
-{ return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath("config-backups"); }
+{ return QDir(followedPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))).filePath("config-backups"); }
 ConfigurationBackup::Locations ConfigurationBackup::defaultLocations()
 {
-    const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
-    return {{"settings", {QSettings().fileName(), false}}, {"profiles", {data.filePath("profiles"), true}},
+    const QDir data(followedPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
+    return {{"settings", {followedPath(QSettings().fileName()), false}}, {"profiles", {data.filePath("profiles"), true}},
         {"presets", {data.filePath("presets"), true}}, {"themes", {data.filePath("themes"), true}},
         {"shortcuts", {data.filePath("profile-shortcuts.json"), false}}};
 }

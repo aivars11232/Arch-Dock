@@ -27,6 +27,7 @@ TestCase {
             property bool wantsEdgePointer: false
             property bool flipped: false
             property real mostLong: 0
+            property real fillsAsk: 0
             readonly property bool pointerOnBar: parent !== null && parent.pointerOnBar === true
             property alias widgetPointed: widgetHover.hovered
             implicitWidth: 300
@@ -86,6 +87,20 @@ TestCase {
         const view = makeView("bottom", 0)
         view.mostLong = 1200
         compare(view.containment.mostLong, 1200)
+    }
+
+    // A bar as long as what it holds also gives a widget that fills, a list of
+    // tasks, the length it asks for. A bar set to a length need not grow for it.
+    function test_whatFillsAsksForItsLengthOnABarThatFits() {
+        const view = makeView("bottom", 0)
+        compare(view.wantedLength, 300)
+        compare(view.fittingLength, 300)
+        view.containment.fillsAsk = 199.5
+        compare(view.wantedLength, 300)
+        compare(view.fittingLength, 500)
+        const side = makeView("left", 0)
+        side.containment.fillsAsk = 40
+        compare(side.fittingLength, 100)
     }
 
     function test_theRoomLiesPastTheInnerSide(data) {

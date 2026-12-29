@@ -12,7 +12,9 @@
 # bar's window covers the gap between it and the screen's edge, so the bar
 # knows the pointer that brought it back, and hides again when it goes. A
 # hiding bar Panel Studio edits stays shown until the Studio, or Arch Dock
-# stopping, lets it go.
+# stopping, lets it go, and so does one in edit mode or with its widget window
+# open. A bar as long as what it holds gives a list of tasks the length it asks
+# for.
 set -euo pipefail
 
 build_dir="${ARCHDOCK_BUILD_DIR:?ARCHDOCK_BUILD_DIR is required}"
@@ -549,6 +551,55 @@ expect 'and is back when it asks to be seen' 'long' shy_bar
 write_records "[$two_bars]"
 expect 'its bar gone' '' shy_bar
 
+# A widget that takes the bar's free room and asks for a length, as Plasma's
+# list of tasks does: a bar as long as what it holds gives it that length
+# beside its 100 px for icons, one set to a length keeps it, and a spacer
+# beside it takes nothing of it.
+mkdir -p "$XDG_DATA_HOME/plasma/plasmoids/org.archdock.tasks/contents/ui"
+printf '{"KPlugin": {"Id": "org.archdock.tasks", "Name": "Tasks"}, "KPackageStructure": "Plasma/Applet", "X-Plasma-API-Minimum-Version": "6.0"}\n' \
+    >"$XDG_DATA_HOME/plasma/plasmoids/org.archdock.tasks/metadata.json"
+cat >"$XDG_DATA_HOME/plasma/plasmoids/org.archdock.tasks/contents/ui/main.qml" <<QML
+import QtQuick
+import QtQuick.Layouts
+import Qt.labs.folderlistmodel
+import org.kde.plasma.plasmoid
+PlasmoidItem {
+    preferredRepresentation: fullRepresentation
+    fullRepresentation: Item {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 40
+        Layout.preferredWidth: more.count > 0 ? 700 : 400
+    }
+    FolderListModel { id: more; folder: "file://$signs"; nameFilters: ["more"]; showDirs: false }
+}
+QML
+# How long the bar along the top is, to the next hundred below.
+tasks_bar() {
+    run_kwin_snippet 'const windows = workspace.windowList();
+for (let index = 0; index < windows.length; ++index) {
+    const w = windows[index];
+    if (w.resourceClass === "arch-dock-bars" && w.layer === 3 && w.frameGeometry.y === 0 && w.frameGeometry.height === 60)
+        report(Math.floor(w.frameGeometry.width / 100) * 100);
+}'
+}
+bar_with_tasks() {
+    printf '{"id": "bar-t", "type": "empty", "edge": "top", "alignment": "center", "thickness": 60, %s,
+   "widgets": [{"key": "dock"}, {"key": "wtasks", "plugin": "org.archdock.tasks"}%s]}' "$1" "$2"
+}
+write_records "[$two_bars, $(bar_with_tasks '"lengthMode": "fit"' '')]"
+expect 'a list of tasks has the length it asks for on a bar that fits' '500' tasks_bar
+touch "$signs/more"
+expect 'and more as it asks for more' '800' tasks_bar
+write_records "[$two_bars, $(bar_with_tasks '"lengthMode": "fit", "maximumLength": 600' '')]"
+expect 'but no more than the bar may have' '600' tasks_bar
+rm "$signs/more"
+write_records "[$two_bars, $(bar_with_tasks '"lengthMode": "fit"' ', {"key": "wspace", "plugin": "org.kde.plasma.panelspacer"}')]"
+expect 'a spacer beside it makes the bar no longer' '500' tasks_bar
+write_records "[$two_bars, $(bar_with_tasks '"lengthMode": "fixed", "fixedLength": 300' '')]"
+expect 'a bar set to a length keeps it' '300' tasks_bar
+write_records "[$two_bars]"
+expect 'its bar gone too' '' tasks_bar
+
 # Asked to stop while it is still making its bars, it stops as it does later.
 starts() { grep -c "^Arch Dock's bars .* start\.$" "$log_dir/bars.log"; }
 stop_host
@@ -634,6 +685,46 @@ pointer push 1000 715 0 3 6
 expect 'the edge brings the auto-hiding bar back' "$(printf '%s\n' '0|false' '880|false')" bar_hiding
 pointer 640 300
 expect 'the pointer gone, it hides again' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
+
+# In edit mode, and while its widget window is open, a bar that hides stays
+# shown with the pointer away from it. (In edit mode its window reaches 40 px
+# further, for its +.) A widget on it stands for the bar's own menu and window.
+mkdir -p "$XDG_DATA_HOME/plasma/plasmoids/org.archdock.signs/contents/ui"
+printf '{"KPlugin": {"Id": "org.archdock.signs", "Name": "Signs"}, "KPackageStructure": "Plasma/Applet", "X-Plasma-API-Minimum-Version": "6.0"}\n' \
+    >"$XDG_DATA_HOME/plasma/plasmoids/org.archdock.signs/metadata.json"
+cat >"$XDG_DATA_HOME/plasma/plasmoids/org.archdock.signs/contents/ui/main.qml" <<QML
+import QtQuick
+import QtQuick.Layouts
+import Qt.labs.folderlistmodel
+import org.kde.plasma.plasmoid
+PlasmoidItem {
+    preferredRepresentation: fullRepresentation
+    fullRepresentation: Item { Layout.minimumWidth: 60 }
+    readonly property bool editing: edit.count > 0
+    onEditingChanged: Plasmoid.containment.corona.editMode = editing
+    readonly property bool adding: add.count > 0
+    onAddingChanged: Plasmoid.containment.corona.setWidgetWindow(Plasmoid.containment,
+        adding ? Qt.rect(0, 0, 300, 100) : Qt.rect(0, 0, 0, 0))
+    FolderListModel { id: edit; folder: "file://$signs"; nameFilters: ["edit"]; showDirs: false }
+    FolderListModel { id: add; folder: "file://$signs"; nameFilters: ["add"]; showDirs: false }
+}
+QML
+write_records '[
+  {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "start", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 500, "visibilityMode": "dodge"},
+  {"id": "bar-b", "type": "empty", "edge": "bottom", "alignment": "end", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 400, "visibilityMode": "auto-hide",
+   "widgets": [{"key": "dock"}, {"key": "wsigns", "plugin": "org.archdock.signs"}]}
+]'
+expect 'with a widget it hides as before' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
+touch "$signs/edit"
+expect 'in edit mode the auto-hiding bar stays shown' "$(printf '%s\n' '0|false' '840|false')" bar_hiding
+rm "$signs/edit"
+expect 'edit mode left, it hides again' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
+touch "$signs/add"
+expect 'its widget window open, it stays shown' "$(printf '%s\n' '0|false' '880|false')" bar_hiding
+rm "$signs/add"
+expect 'the window closed, it hides again' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
 
 # The auto-hiding bar floats 8 px off the screen's edge. Its window covers
 # that gap as well, so the pointer that brings it back at the edge is in it.

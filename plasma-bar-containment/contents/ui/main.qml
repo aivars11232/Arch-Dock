@@ -1216,8 +1216,17 @@ ContainmentItem {
     // How long the bar may be for the free room on it (the bar host sets it in
     // the bar's view; 0: not known).
     property real mostLong: 0
+    // How much longer than the bar has to be what fills its free room asks for
+    // (a list of tasks): a bar as long as what it holds gives it that.
+    readonly property real fillsAsk: {
+        let ask = 0
+        for (const child of row.children)
+            if (child.token && !child.takesNoRoom && !root.pieceSlots.includes(child) && child.fillsAlong)
+                ask += Math.max(0, child.asksAlong - child.preferredAlong)
+        return ask
+    }
     // How long what fills the bar's free room is drawn, by token: each in
-    // proportion to the least it asks for, so flexible spacers all the same
+    // proportion to what it asks for, so flexible spacers all the same
     // length and a list of tasks beside one nearly all the room; but none
     // shorter than it needs or longer than it may be. (Left to the layout,
     // one with room kept before it would take nearly all.) Each gets whole
@@ -1230,7 +1239,7 @@ ContainmentItem {
                 continue
             const round = child.lead + child.trail
             const least = root.wholeRoom(round + child.preferredAlong) - round
-            open.push({ token: child.token, place: child.place, round: round, share: Math.max(1, child.ownAlong),
+            open.push({ token: child.token, place: child.place, round: round, share: Math.max(1, child.asksAlong),
                         least: least, most: Math.max(least, Math.floor(round + child.maximumAlong) - round) })
             rest += least
         }
@@ -2401,6 +2410,13 @@ ContainmentItem {
                 if (fillsAlong)
                     return Math.max(0, minimum)
                 return Math.max(minimumAlong, (preferred > 0 ? preferred : own) + partRoom)
+            }
+            // What it asks for where there is room: a widget that fills has a
+            // length it would like beside the least it needs, but a spacer.
+            readonly property real asksAlong: {
+                const asked = !fillsAlong || spacer || folded ? 0
+                    : root.vertical ? hints.preferredHeight : hints.preferredWidth
+                return asked > 0 ? Math.max(ownAlong, Math.min(maximumAlong, asked + partRoom)) : ownAlong
             }
             readonly property real maximumAlong: group ? groupLength : away ? 0 : !hints ? Infinity : folded ? foldedAlong
                 : (root.vertical ? hints.maximumHeight : hints.maximumWidth) + partRoom

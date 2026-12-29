@@ -1,6 +1,7 @@
 // Profile serialization, validation and the profile directory.
 #include "ProfileStore.h"
 #include "ConfigurationBackup.h"
+#include "FollowedPath.h"
 #include "../model/PanelRuntimeState.h"
 #include "../model/SettingsMigration.h"
 #include "../themes/ThemePackage.h"
@@ -124,6 +125,14 @@ bool safeRoot(const QString &root)
         path = parent;
     }
     return true;
+}
+
+// A file the viewer chose, its folder followed where that is a link. The file
+// itself is not: a link is no profile.
+QString inFollowedFolder(const QString &path)
+{
+    const QFileInfo info(path);
+    return path.isEmpty() ? path : QDir(followedPath(info.absolutePath())).filePath(info.fileName());
 }
 
 std::optional<ProfileDefinition> readProfile(const QString &path, QString *code)
@@ -256,7 +265,7 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
         {
             const QUrl url(reference);
             if (!url.isLocalFile()) return fail(QStringLiteral("unsafe-profile-asset-reference"));
-            source = url.toLocalFile();
+            source = followedPath(url.toLocalFile());
         }
         const QFileInfo info(source);
         if (!info.isFile() || info.isSymLink() || !safeRoot(info.absolutePath()))
@@ -538,7 +547,7 @@ QList<PanelDefinition> ProfileDefinition::resolved(
 
 QString ProfileStore::defaultRoot()
 {
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+    return QDir(followedPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)))
         .filePath(QStringLiteral("profiles"));
 }
 ProfileStore::ProfileStore(QString root) : m_root(QFileInfo(root).absoluteFilePath()) {}
@@ -689,9 +698,10 @@ bool ProfileStore::remove(const QString &id, int revision, QString *code) const
     return true;
 }
 
-std::optional<ProfileDefinition> ProfileStore::importProfile(const QString &path,
+std::optional<ProfileDefinition> ProfileStore::importProfile(const QString &chosen,
     const QString &name, QString *code) const
 {
+    const QString path = inFollowedFolder(chosen);
     if (!safeRoot(QFileInfo(path).absolutePath()))
     { error(code, QStringLiteral("unsafe-profile-import-path")); return {}; }
     auto profile = readProfile(path, code);
@@ -753,8 +763,9 @@ std::optional<ProfileDefinition> ProfileStore::importProfile(const QString &path
 }
 
 bool ProfileStore::exportProfile(const QString &id, int revision,
-    const QString &path, QString *code) const
+    const QString &chosen, QString *code) const
 {
+    const QString path = inFollowedFolder(chosen);
     auto profile = expectedProfile(*this, id, revision, code);
     if (!profile) return false;
     const QFileInfo info(path);

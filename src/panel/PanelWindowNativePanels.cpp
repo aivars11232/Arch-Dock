@@ -30,6 +30,10 @@
 #include <QStandardPaths>
 #include <QSettings>
 #include <QUuid>
+
+#include <algorithm>
+#include <array>
+#include <utility>
 #include "updates/UpdateHold.h"
 
 using PanelWindowHelpers::plasmaScriptStringLiteral;
@@ -1437,23 +1441,8 @@ QStringList PanelWindow::occupiedEdgesOfScreen(int screenIndex) const
     }
     if (screenIndex >= 0 && screenIndex < screens.size())
     {
-        // Every dock window KWin reports on that screen, by the edge it lies
-        // along: a long window across the top or bottom half, or a tall one
-        // down the left or right half.
-        const QRectF screen = screens.at(screenIndex)->geometry();
-        for (const QRectF &bounds : m_windowWatcher.dockWindowBounds())
-        {
-            if (!bounds.intersects(screen) || bounds.isEmpty())
-                continue;
-            if (bounds.width() >= bounds.height())
-                occupied.insert(bounds.center().y() < screen.center().y()
-                    ? QStringLiteral("top") : QStringLiteral("bottom"));
-            else
-                occupied.insert(bounds.center().x() < screen.center().x()
-                    ? QStringLiteral("left") : QStringLiteral("right"));
-        }
-        // Plasma's own panels, which are known even while KWin's report is
-        // not available.
+        // Plasma knows on which edge each of its panels stands.
+        bool told = false;
         QDBusInterface shell(
             QStringLiteral("org.kde.plasmashell"),
             QStringLiteral("/PlasmaShell"),
@@ -1469,12 +1458,28 @@ QStringList PanelWindow::occupiedEdgesOfScreen(int screenIndex) const
             const QString text = reply.isValid() ? reply.value().trimmed() : QString{};
             if (text.startsWith(QStringLiteral("ARCHDOCK_EDGES:")))
             {
+                told = true;
                 for (const QString &edge : text.mid(15).split(QLatin1Char(','), Qt::SkipEmptyParts))
                 {
                     if (isNativeDockPanelEdge(edge))
                         occupied.insert(edge);
                 }
             }
+        }
+        // Without its answer, by the windows KWin reports there, each along
+        // the side of the screen its middle lies nearest to. (A short panel
+        // is wider than high on a side edge too.)
+        const QRectF screen = screens.at(screenIndex)->geometry();
+        for (const QRectF &bounds : told ? QList<QRectF>() : m_windowWatcher.dockWindowBounds())
+        {
+            if (!bounds.intersects(screen) || bounds.isEmpty())
+                continue;
+            const QPointF middle = bounds.center();
+            const std::array<std::pair<qreal, const char *>, 4> sides{{
+                {middle.y() - screen.top(), "top"}, {screen.bottom() - middle.y(), "bottom"},
+                {middle.x() - screen.left(), "left"}, {screen.right() - middle.x(), "right"}}};
+            occupied.insert(QString::fromLatin1(std::min_element(sides.cbegin(), sides.cend(),
+                [](const auto &one, const auto &other) { return one.first < other.first; })->second));
         }
     }
     QStringList edges(occupied.cbegin(), occupied.cend());

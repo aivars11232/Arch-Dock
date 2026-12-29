@@ -570,6 +570,45 @@ TestCase {
         verify(scene.tileGlowActive, "a plain tile glows")
     }
 
+    // The looks whose texture does not meet itself at its edges: a stand
+    // wears the middle of it, never four corners of it round its own middle.
+    function test_noJoinRunsAcrossAStand_data() {
+        return ["metallic", "plate", "glass", "floating-glass"].map(look => ({ tag: look, look: look }))
+    }
+    function test_noJoinRunsAcrossAStand(row) {
+        const look = row.look
+        const scene = createScene({ tileSettings: ({ pedestalShape: "disc", pedestalMaterial: look }) })
+        const canvas = findChild(scene, "icon-pedestal-canvas")
+        tryVerify(() => canvas.textureLoaded, 5000)
+        wait(200)
+        const wide = Math.floor(canvas.width), high = Math.floor(canvas.height), middle = Math.round(wide / 2)
+        const data = canvas.getContext("2d").getImageData(0, 0, wide, high).data
+        // How bright the stand's far half is over four pixels from `x` on:
+        // the top it shows, clear of the side below it.
+        let top = high, bottom = 0
+        for (let y = 0; y < high; ++y)
+            if (data[(y * wide + middle) * 4 + 3] > 200) {
+                top = Math.min(top, y)
+                bottom = Math.max(bottom, y)
+            }
+        const beside = function(x) {
+            let sum = 0, count = 0
+            for (let y = top + 3; y < (top + bottom) / 2; ++y)
+                for (let k = (y * wide + x) * 4; k < (y * wide + x + 4) * 4; k += 4) {
+                    sum += data[k] + data[k + 1] + data[k + 2]
+                    ++count
+                }
+            return sum / Math.max(1, count) / 3
+        }
+        const steps = []
+        for (let x = middle - 20; x <= middle + 20; x += 4)
+            steps.push(Math.abs(beside(x) - beside(x - 4)))
+        const across = steps.splice(5, 1)[0]
+        const usual = Math.max(...steps)
+        verify(bottom > top && usual < 60, "the stand is seen")
+        verify(across <= Math.max(6, usual * 1.5), "across the middle " + across + ", elsewhere at most " + usual)
+    }
+
     function test_chosenColourTintsAStandInItsOwnColours() {
         // River is worn in its own colours until a colour is chosen, which
         // tints it, as a 3D stand is tinted.

@@ -33,6 +33,9 @@ struct ThemeAssetProcessingRequest
     QString assetId;
     QString expectedSourceSha256;
     std::optional<QRect> cropRect;
+    // The size a drawing (SVG) is read at, sharp at any; the size it gives
+    // itself when not set, as every picture is.
+    QSize decodeSize;
     QSize previewBounds{320, 180};
     QSize targetSize;
     QVector<qreal> scaleFactors{1.0};

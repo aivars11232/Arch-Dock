@@ -3,6 +3,8 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QScopeGuard>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -547,6 +549,29 @@ private slots:
         QVERIFY(!success(waiting.recover()));
         QVERIFY(hosts.events.isEmpty());
         QVERIFY(QFileInfo::exists(path));
+    }
+    // The record and the backup in their usual folder, reached by a link.
+    void aProfileIsAppliedWhereTheDataFolderIsALink()
+    {
+        QTemporaryDir directory; Hosts hosts;
+        QVERIFY(QDir(directory.path()).mkdir("drive"));
+        QVERIFY(QFile::link(directory.filePath("drive"), directory.filePath("linked")));
+        const auto before = qgetenv("XDG_DATA_HOME");
+        const auto restore = qScopeGuard([&before] {
+            before.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", before);
+        });
+        qputenv("XDG_DATA_HOME", QFile::encodeName(directory.filePath("linked")));
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.filePath("linked/config"));
+        QSettings().setValue("one", 1);
+        ConfigurationBackup backup;
+        auto op = hosts.operations();
+        op.backupConfiguration = [&](QString *error) { return !backup.capture("profile-apply", error).isEmpty(); };
+        ProfileApplyTransaction transaction(op, ProfileApplyTransaction::defaultJournalPath());
+        QVERIFY(!transaction.active());
+        const auto result = transaction.apply(hosts.profile());
+        QVERIFY2(success(result), qPrintable(result.value("errorCode").toString()));
+        QCOMPARE(backup.backups().size(), 1);
+        QVERIFY(hosts.events.contains("applied"));
     }
 };
 QTEST_GUILESS_MAIN(ProfileApplyTransactionTest)

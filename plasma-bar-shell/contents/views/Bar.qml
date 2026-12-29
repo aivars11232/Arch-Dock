@@ -43,8 +43,12 @@ Item {
     property bool hides: false
     readonly property int reachPast: barThickness > 0
         ? Math.max(0, (vertical ? width : height) - barThickness - edgeGap) : 0
-    readonly property int wantedLength: containment
-        ? Math.ceil(vertical ? containment.implicitHeight : containment.implicitWidth) : 0
+    readonly property real heldLength: !containment ? 0 : vertical ? containment.implicitHeight : containment.implicitWidth
+    readonly property int wantedLength: Math.ceil(heldLength)
+    // The same with the length that what fills its free room would like: how
+    // long a bar set to the length of what it holds is.
+    readonly property int fittingLength: Math.ceil(heldLength
+        + (containment && containment.fillsAsk !== undefined ? Number(containment.fillsAsk) : 0))
     // How deep it asks to be for what stands on it (0: as deep as it was set).
     readonly property int wantedThickness: containment && containment.wantedThickness !== undefined
         ? Math.max(0, Math.ceil(Number(containment.wantedThickness))) : 0

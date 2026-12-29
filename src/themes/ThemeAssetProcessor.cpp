@@ -181,6 +181,12 @@ QVariantMap requestSettings(const ThemeAssetProcessingRequest &request,
     {
         result.insert(QStringLiteral("cropRect"), rectMap(*request.cropRect));
     }
+    if (request.decodeSize.isValid())
+    {
+        result.insert(QStringLiteral("decodeSize"), QVariantMap{
+            {QStringLiteral("height"), request.decodeSize.height()},
+            {QStringLiteral("width"), request.decodeSize.width()}});
+    }
     return result;
 }
 
@@ -497,9 +503,12 @@ ThemeAssetProcessingResult ThemeAssetProcessor::process(
             QStringLiteral("Qt cannot decode this asset without external delegates")));
         return result;
     }
-    if (declaredSize.width() > MaximumSourceDimension ||
-        declaredSize.height() > MaximumSourceDimension ||
-        qint64(declaredSize.width()) * declaredSize.height() > MaximumSourcePixels)
+    const auto tooLarge = [](const QSize &size)
+    {
+        return size.width() > MaximumSourceDimension || size.height() > MaximumSourceDimension ||
+            qint64(size.width()) * size.height() > MaximumSourcePixels;
+    };
+    if (tooLarge(declaredSize) || (request.decodeSize.isValid() && tooLarge(request.decodeSize)))
     {
         result.diagnostics.append(processorDiagnostic(
             QStringLiteral("limit-exceeded"), QStringLiteral("/sourcePath"),
@@ -508,8 +517,13 @@ ThemeAssetProcessingResult ThemeAssetProcessor::process(
     }
     // A photo its camera stored on its side is read turned upright, so it
     // comes out with its sides swapped.
-    const QSize uprightSize = reader.transformation() & QImageIOHandler::TransformationRotate90
+    QSize uprightSize = reader.transformation() & QImageIOHandler::TransformationRotate90
         ? declaredSize.transposed() : declaredSize;
+    if (request.decodeSize.isValid())
+    {
+        reader.setScaledSize(request.decodeSize);
+        uprightSize = request.decodeSize;
+    }
     QImage image = reader.read();
     if (image.isNull() || image.size() != uprightSize)
     {

@@ -3182,6 +3182,10 @@ TestCase {
                     if (x - reach < screen.virtualX - 0.5 || x + reach > screen.virtualX + screen.width + 0.5
                             || y - size / 2 < screen.virtualY - 0.5 || y + size / 2 > screen.virtualY + screen.height + 0.5)
                         cut += where + ": a child stands at " + Math.round(x) + ", " + Math.round(y) + "; "
+                    // Along a flat dock each name stands under its icon.
+                    const under = y + size / 2 + 4 + content.nameHeight
+                    if (data.names && !data.solid && host.screenShape === null && under > screen.virtualY + screen.height + 0.5)
+                        cut += where + ": a name ends at " + Math.round(under) + "; "
                 }
                 return cut === ""
             }, 2000, cut)

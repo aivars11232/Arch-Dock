@@ -12,6 +12,7 @@
 #include <QUuid>
 #include <algorithm>
 #include <limits>
+#include "../persistence/FollowedPath.h"
 #include "../updates/UpdateHold.h"
 
 namespace ArchDock
@@ -49,7 +50,7 @@ QList<PanelDefinition> definitions(const QList<ProfileHostSnapshot> &snapshots)
 
 QString ProfileApplyTransaction::defaultJournalPath()
 {
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+    return QDir(followedPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)))
         .filePath(QStringLiteral("profile-apply-journal.json"));
 }
 bool ProfileApplyTransaction::hosted(const PanelDefinition &panel)

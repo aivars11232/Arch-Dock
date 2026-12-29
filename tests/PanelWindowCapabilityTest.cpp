@@ -448,6 +448,9 @@ public:
     // and whether Plasma says so when asked.
     QStringList plasmasEdges;
     bool tellsPlasmasEdges = true;
+    // Where Plasma's screens stand, by its own numbers, for tests with more
+    // than one screen.
+    QList<QRect> plasmasScreens;
     // Whether the scripts that read or set the panel's edge, thickness,
     // alignment and lengths are played too.
     bool playsPlacement = false;
@@ -601,6 +604,25 @@ public Q_SLOTS:
                 held |= 1 << edges().indexOf(edge);
             }
             return QStringLiteral("ARCHDOCK_RESULT:%1").arg(tellsPlasmasEdges ? held : -1);
+        }
+        if (script.contains(QStringLiteral("print('ARCHDOCK_EDGES:'")))
+        {
+            return tellsPlasmasEdges
+                ? QStringLiteral("ARCHDOCK_EDGES:") + plasmasEdges.join(QLatin1Char(',')) : QString();
+        }
+        if (!plasmasScreens.isEmpty() && script.contains(QStringLiteral("var area = screenGeometry(i);")))
+        {
+            for (qsizetype number = 0; number < plasmasScreens.size(); ++number)
+            {
+                const QRect &screen = plasmasScreens.at(number);
+                if (script.contains(QStringLiteral("Math.round(area.x) === %1 && Math.round(area.y) === %2 &&"
+                                                   " Math.round(area.width) === %3 && Math.round(area.height) === %4)")
+                                        .arg(screen.x()).arg(screen.y()).arg(screen.width()).arg(screen.height())))
+                {
+                    return QStringLiteral("ARCHDOCK_RESULT:%1").arg(number);
+                }
+            }
+            return QStringLiteral("ARCHDOCK_RESULT:-1");
         }
         if (!findsFreePanels && script.contains(QStringLiteral("ARCHDOCK_FREE_HOST_RESULT:")))
         {
@@ -1245,6 +1267,8 @@ private slots:
     void plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom();
     void aTallDecorationMakesItsPlasmaPanelThicker();
     void noPanelIsPutOnAnEdgeOfPlasmasOwnPanel();
+    void aShortPanelTakesItsOwnEdge();
+    void aPanelPlasmaMovesToAnotherScreenComesBack();
     void theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel();
     void theLastRecoveryPassWaitsForASlowPlasma();
     void noPanelIsTakenForLostWhilePlasmaLoads();
@@ -3829,6 +3853,29 @@ void PanelWindowCapabilityTest::studioPicturesComeAndGo()
     QCOMPARE(value("appearance").toString(), QStringLiteral("picture"));
     QVERIFY(pictureRowShown());
     QVERIFY(remove("panelPicture"));
+    QCOMPARE(value("appearance").toString(), QStringLiteral("aurora"));
+    QVERIFY(look(QStringLiteral("neon")));
+
+    // The picture chosen as the look with none imported yet, and a file
+    // picked that is no picture: the look before it is back, with the reason.
+    QTemporaryDir refusals;
+    QVERIFY(refusals.isValid());
+    const QString broken = refusals.filePath(QStringLiteral("broken.png"));
+    {
+        QFile file(broken);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("not a picture");
+    }
+    QVERIFY(look(QStringLiteral("picture")));
+    QCOMPARE(value("appearance").toString(), QStringLiteral("picture"));
+    QVERIFY(use("panelPicture", broken));
+    QCOMPARE(value("appearance").toString(), QStringLiteral("neon"));
+    QVERIFY(!popup->property("studioError").toString().isEmpty());
+    QVERIFY(!pictureRowShown());
+    // A look chosen after that stays, whatever becomes of a chooser.
+    QVERIFY(look(QStringLiteral("picture")));
+    QVERIFY(look(QStringLiteral("aurora")));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "dropPictureFallback"));
     QCOMPARE(value("appearance").toString(), QStringLiteral("aurora"));
     QVERIFY(look(QStringLiteral("neon")));
 
@@ -9087,6 +9134,8 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom"),
         QStringLiteral("aTallDecorationMakesItsPlasmaPanelThicker"),
         QStringLiteral("noPanelIsPutOnAnEdgeOfPlasmasOwnPanel"),
+        QStringLiteral("aShortPanelTakesItsOwnEdge"),
+        QStringLiteral("aPanelPlasmaMovesToAnotherScreenComesBack"),
         QStringLiteral("theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel"),
         QStringLiteral("theLastRecoveryPassWaitsForASlowPlasma"),
         QStringLiteral("noPanelIsTakenForLostWhilePlasmaLoads"),
@@ -14451,6 +14500,118 @@ void PanelWindowCapabilityTest::theBarsStayWhileTheSavedPanelsCannotBeRead()
     QTRY_VERIFY(!QFileInfo::exists(loginEntry));
 }
 
+// A panel no longer than it is thick stands along the edge Plasma says; where
+// Plasma does not answer, along the side of the screen it lies nearest to.
+void PanelWindowCapabilityTest::aShortPanelTakesItsOwnEdge()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    QCOMPARE(QGuiApplication::primaryScreen()->geometry(), QRect(0, 0, 800, 600));
+    QVERIFY(switchEdgePanelsOff(window, *registry));
+    QCOMPARE(window.occupiedScreenEdges(), QStringList{});
+    const QList<std::pair<QString, QRectF>> panels{
+        {QStringLiteral("left"), QRectF(0, 400, 60, 48)},   {QStringLiteral("left"), QRectF(0, 0, 60, 600)},
+        {QStringLiteral("right"), QRectF(740, 100, 60, 48)}, {QStringLiteral("top"), QRectF(380, 0, 40, 60)},
+        {QStringLiteral("bottom"), QRectF(300, 540, 40, 60)}, {QStringLiteral("bottom"), QRectF(0, 540, 800, 60)}};
+    for (const auto &[edge, frame] : panels)
+    {
+        window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("plasmas-own"), frame);
+        bus.shell.plasmasEdges = {edge};
+        for (const bool told : {true, false})
+        {
+            bus.shell.tellsPlasmasEdges = told;
+            const QStringList taken = window.occupiedScreenEdges();
+            QVERIFY2(taken == QStringList{edge},
+                     qPrintable(QStringLiteral("a %1 x %2 panel on the %3 edge, Plasma %4: %5")
+                                    .arg(frame.width()).arg(frame.height()).arg(edge)
+                                    .arg(told ? QStringLiteral("answers") : QStringLiteral("does not answer"))
+                                    .arg(taken.join(QLatin1Char(',')))));
+        }
+    }
+}
+
+// On two screens: Plasma numbers its screens from the main one on, and its
+// panels go by those numbers. With another main screen a panel then shows on
+// the wrong screen, and is put back on its own, once for each place KWin
+// reports it at.
+void PanelWindowCapabilityTest::aPanelPlasmaMovesToAnotherScreenComesBack()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TWO_SCREENS_TEST"))
+    {
+        QSKIP("needs two offscreen screens: run as plasma-two-screens-test");
+    }
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QCOMPARE(QGuiApplication::screens().size(), 2);
+    const QRect first = QGuiApplication::screens().at(0)->geometry();
+    const QRect second = QGuiApplication::screens().at(1)->geometry();
+    QCOMPARE(first, QRect(0, 0, 800, 600));
+    QCOMPARE(second, QRect(800, 0, 800, 600));
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    bus.shell.plasmasScreens = {first, second};
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString bottom = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry,
+                            {{QStringLiteral("width"), 300}, {QStringLiteral("screen"), 0},
+                             {QStringLiteral("screenId"),
+                              ArchDock::persistentScreenId(QGuiApplication::screens().at(0))}}));
+    bus.shell.host.content = 284;
+    bus.shell.host.setEditMode(false);
+    const auto plasmasScreen = [&] { return bus.shell.host.values.value(QStringLiteral("screen")); };
+    const QRectF frame(250, first.height() - 76, 300, 76);
+    const QRectF moved = frame.translated(second.x(), 0);
+    const auto shownAt = [&](const QRectF &place)
+    {
+        window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("its-window"), place);
+    };
+    shownAt(frame);
+    QVERIFY(window.nativePanelHostState(bottom, {{QStringLiteral("x"), frame.x()}, {QStringLiteral("y"), frame.y()},
+                                                 {QStringLiteral("width"), frame.width()},
+                                                 {QStringLiteral("height"), frame.height()}})
+                .value(QStringLiteral("available")).toBool());
+    QTRY_VERIFY(!window.edgePlanDueForTesting());
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(plasmasScreen(), 0);
+    const QString place = bus.shell.place();
+
+    // The second screen becomes the main one: Plasma's number 0 is there now.
+    bus.shell.plasmasScreens = {second, first};
+    shownAt(moved);
+    QTRY_COMPARE(plasmasScreen(), 1);
+    QCOMPARE(bus.shell.place(), place);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("screen")).toInt(), 0);
+
+    // Reported there again, as while Plasma still moves it: not asked again.
+    bus.shell.host.values.insert(QStringLiteral("screen"), 0);
+    shownAt({});
+    shownAt(moved);
+    QTRY_VERIFY(!window.edgePlanDueForTesting());
+    QCOMPARE(plasmasScreen(), 0);
+
+    // Back on its own screen, and moved once more.
+    shownAt(frame);
+    QTRY_VERIFY(!window.edgePlanDueForTesting());
+    QCOMPARE(plasmasScreen(), 0);
+    shownAt(moved);
+    QTRY_COMPARE(plasmasScreen(), 1);
+}
+
 // Where a panel of Plasma's own stands, no Arch Dock panel is put: not added
 // there, moved there by Panel Studio, a script, Plasma's own edit mode or a
 // preset, switched on there, nor put there by a profile. A panel that stands
@@ -17134,27 +17295,50 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
     QVERIFY(said(true, 13, 12, 1).startsWith(QStringLiteral("This panel is full: it holds 13 icons")));
     QVERIFY(said(true, 0, 0, 1).startsWith(QStringLiteral("No icon fits on this panel")));
     QVERIFY(said(false, 20, 20, 3).startsWith(QStringLiteral("An edge panel holds at most 20 icons; this one has 20.")));
-    // It is said on the panel, and beside one along a side edge, which is too
-    // narrow for a sentence: in one of the two places, never in both.
-    const QString dock = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml"));
-    const auto shown = [&](const QString &pattern)
+    // It is said on the panel, and beside one too small for the sentence, as
+    // along a side edge or with room for an icon or two only: in one of the
+    // two places, never in both.
+    const QRegularExpressionMatch places = QRegularExpression(
+        QStringLiteral("(\\n {16}Loader \\{\\n {20}objectName: \"dock-notice-beside\".*?\\n {16}\\}\\n+"
+                       " {16}Rectangle \\{\\n {20}id: fullNoticeBox.*?\\n {16}\\}\\n)"),
+        QRegularExpression::DotMatchesEverythingOption)
+        .match(sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")));
+    QVERIFY(places.hasMatch());
+    QQmlEngine drawing;
+    QQmlComponent component(&drawing);
+    component.setData((QStringLiteral(
+        "import QtQuick\nimport QtQuick.Controls as QQC2\nimport org.kde.kirigami as Kirigami\n"
+        "Item { id: root\n property string fullNotice\n property bool vertical\n property bool freeSurface\n"
+        " property string drawnEdge: \"bottom\"\n component NameTipHost: Item { property string text;"
+        " property string panelEdge; property Item anchorItem }\n"
+        " Item { id: dockContent; objectName: \"content\"; anchors.fill: parent\n")
+                       + places.captured(1) + QStringLiteral(" } }\n")).toUtf8(), QUrl());
+    std::unique_ptr<QObject> panel(component.create());
+    QVERIFY2(panel, qPrintable(component.errorString()));
+    auto *content = panel->findChild<QQuickItem *>(QStringLiteral("content"));
+    auto *besideIt = panel->findChild<QQuickItem *>(QStringLiteral("dock-notice-beside"));
+    QVERIFY(content && besideIt && content->childItems().size() == 2);
+    auto *box = content->childItems().last();
+    const QString sentence = said(false, 19, 20, 2);
+    struct Panel { int width; int height; bool vertical; bool free; bool saidInside; };
+    for (const Panel &shape : {Panel{720, 76, false, false, true}, Panel{300, 92, false, false, true},
+                               Panel{120, 76, false, false, false}, Panel{300, 40, false, false, false},
+                               Panel{60, 720, true, false, false}, Panel{60, 400, true, true, true},
+                               Panel{120, 100, false, true, true}})
     {
-        return engine.evaluate(QStringLiteral("(function(text, vertical, freeSurface) {"
-                                              "const root = { fullNotice: text, vertical: vertical, freeSurface: freeSurface };"
-                                              "return %1; })")
-            .arg(QRegularExpression(pattern).match(dock).captured(1)));
-    };
-    const QJSValue inside = shown(QStringLiteral("id: fullNoticeBox\\s+visible: ([^\\n]+)"));
-    const QJSValue beside = shown(QStringLiteral("objectName: \"dock-notice-beside\"\\s+active: ([^\\n]+)"));
-    QVERIFY(inside.isCallable() && beside.isCallable());
-    for (const bool vertical : {false, true})
-    {
-        for (const bool free : {false, true})
+        const QByteArray what = QStringLiteral("%1 x %2, vertical %3, free %4").arg(shape.width).arg(shape.height)
+            .arg(shape.vertical).arg(shape.free).toUtf8();
+        panel->setProperty("width", shape.width);
+        panel->setProperty("height", shape.height);
+        panel->setProperty("vertical", shape.vertical);
+        panel->setProperty("freeSurface", shape.free);
+        for (const QString &text : {QString{}, sentence, QString{}})
         {
-            QCOMPARE(beside.call({QStringLiteral("No"), vertical, free}).toBool(), vertical && !free);
-            QCOMPARE(inside.call({QStringLiteral("No"), vertical, free}).toBool(), !vertical || free);
-            QVERIFY(!beside.call({QString{}, vertical, free}).toBool());
-            QVERIFY(!inside.call({QString{}, vertical, free}).toBool());
+            panel->setProperty("fullNotice", text);
+            const bool inside = box->property("visible").toBool(), beside = besideIt->property("active").toBool();
+            QVERIFY2(inside == (!text.isEmpty() && shape.saidInside), what);
+            QVERIFY2(beside == (!text.isEmpty() && !shape.saidInside), what);
+            QVERIFY2(!inside || shape.free || (box->height() <= shape.height && box->width() <= shape.width), what);
         }
     }
     // With room for all of them the refusal had another reason.
@@ -23158,9 +23342,9 @@ return [[40, false], [0, false], [0, true]].map(function(look) {
         QJSEngine script;
         const QJSValue bar = script.evaluate(QStringLiteral(R"JS((function() {
 const slot = (token, place, x, width, own) => Object.assign({ token: token, place: place, x: x, width: width, visible: true, takesNoRoom: false,
-    ownAlong: width, preferredAlong: width, editRoom: 0, trail: 0, lead: 0, spacer: false, fillsAlong: false, filler: false, group: false,
+    ownAlong: width, asksAlong: width, preferredAlong: width, editRoom: 0, trail: 0, lead: 0, spacer: false, fillsAlong: false, filler: false, group: false,
     plasmaApplet: { pluginName: token } }, own || {});
-const filler = { spacer: true, fillsAlong: true, filler: true, ownAlong: 1, preferredAlong: 1 };
+const filler = { spacer: true, fillsAlong: true, filler: true, ownAlong: 1, asksAlong: 1, preferredAlong: 1 };
 const row = { children: [] }, Qt = { point: (x, y) => ({ x: x, y: y }) };
 const root = { launcherPlugins: ["menu"], sessionPlugins: [], endCaps: { start: 52, end: 0 }, bladeHilt: false, pieceSlots: [], launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
@@ -23233,6 +23417,13 @@ for (const [least, most] of [[1, 150], [1, Infinity], [48, Infinity], [500, 600]
     const lengths = root.fillLengths;
     plans.push(lengths.one + " " + lengths.two + " " + lengths.media);
 }
+// Two lists of tasks that ask for 400 and 200, and need 40 each: on a bar with
+// room for both each has what it asks for.
+row.width = 600;
+row.implicitWidth = 80;
+row.children = [slot("tasks", 0, 0, 40, { fillsAlong: true, asksAlong: 400, maximumAlong: Infinity }),
+                slot("other", 1, 0, 40, { fillsAlong: true, asksAlong: 200, maximumAlong: Infinity })];
+plans.push(root.fillLengths.tasks + " " + root.fillLengths.other);
 // At the ends of a panel that comes to a point a widget stands where it is wide
 // enough, a group of icons where the first one's arch is whole, a spacer at the
 // very end.
@@ -23316,7 +23507,7 @@ return plans.join(" / ");
                                                  " / 500 menu 0, tray 248, clock 80 / 0 fills 0, clock 0, tray 0"
                                                  " / fills clock tray new / fills clock new tray / fills clock tray new"
                                                  " / 48 clock 0, tray 0, note 20 / 48.4 clock 0, tray 0, note 20"
-                                                 " / 277 276 150 / 234 235 234 / 15 15 720 / 301 301 600"
+                                                 " / 277 276 150 / 234 235 234 / 15 15 720 / 301 301 600 / 400 200"
                                                  " / 30 40 / 24 26 / 0 0"
                                                  " / 102 power icons clock menu / 8 power icons clock menu / stays / stays"
                                                  " / power icons clock menu / power icons clock menu / ends"

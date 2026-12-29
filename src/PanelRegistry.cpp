@@ -18,6 +18,7 @@
 #include "themes/ThemeAssetProcessor.h"
 #include "themes/ThemePackage.h"
 #include "persistence/ConfigurationBackup.h"
+#include "persistence/FollowedPath.h"
 #include "persistence/PanelNumberStore.h"
 
 #include <QColor>
@@ -422,9 +423,26 @@ QString processorFailureMessage(
         diagnostic.message.isEmpty() ? fallback : diagnostic.message);
 }
 
+// The size a drawing (SVG) is read at for `target` to be filled sharp, where
+// that is larger than the one it gives itself; none for a picture, nor for
+// tiles, which are as large as the drawing says.
+QSize drawnSize(const QString &sourcePath, const QSize &target, const QString &fit)
+{
+    const QImageReader reader(sourcePath);
+    const QSize own = reader.format().startsWith("svg") ? reader.size() : QSize();
+    if (own.isEmpty() || fit == QStringLiteral("tile"))
+        return {};
+    const QSize size = own.scaled(target, fit == QStringLiteral("contain")
+        ? Qt::KeepAspectRatio : Qt::KeepAspectRatioByExpanding);
+    const bool readable = qint64(size.width()) * size.height() <= ArchDock::ThemeAssetProcessor::MaximumSourcePixels &&
+        qMax(size.width(), size.height()) <= ArchDock::ThemeAssetProcessor::MaximumSourceDimension;
+    return size.width() > own.width() && !size.isEmpty() && readable ? size : QSize();
+}
+
 QVariantMap analyzeThemeSource(const QString &sourcePath,
                                const QString &manifestPath,
-                               const QSize &targetSize)
+                               const QSize &targetSize,
+                               bool *decoded = nullptr)
 {
     const QFileInfo source(sourcePath);
     const QString format = source.suffix().toLower();
@@ -449,6 +467,8 @@ QVariantMap analyzeThemeSource(const QString &sourcePath,
     request.cleanupRequirements = {QStringLiteral("none")};
     const ArchDock::ThemeAssetProcessingResult processed =
         ArchDock::ThemeAssetProcessor::process(request);
+    if (decoded)
+        *decoded = processed.isValid();
     if (!processed.isValid())
     {
         analysis.insert(
@@ -2992,8 +3012,10 @@ QVariantMap PanelRegistry::importPicture(const QUrl &sourceUrl) const
         return failure(tr("This file is no picture Arch Dock can read."));
     if (reader.transformation() & QImageIOHandler::TransformationRotate90)
         sourceSize.transpose();
+    // A drawing is sharp at any size, however small the one it gives itself.
+    const bool drawing = reader.format().startsWith("svg");
     const int longest = qMax(sourceSize.width(), sourceSize.height());
-    const qreal scale = qMin<qreal>(1.0, 2048.0 / longest);
+    const qreal scale = drawing && longest < 1024 ? 1024.0 / longest : qMin<qreal>(1.0, 2048.0 / longest);
     ArchDock::ThemeAssetProcessingRequest request;
     request.sourcePath = sourcePath;
     request.managedOutputRoot = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -3001,6 +3023,8 @@ QVariantMap PanelRegistry::importPicture(const QUrl &sourceUrl) const
     request.assetId = QStringLiteral("picture");
     request.targetSize = QSize(qMax(1, qRound(sourceSize.width() * scale)),
                                qMax(1, qRound(sourceSize.height() * scale)));
+    if (drawing)
+        request.decodeSize = request.targetSize;
     request.fit = QStringLiteral("stretch");
     request.cleanupRequirements = {QStringLiteral("none")};
     const ArchDock::ThemeAssetProcessingResult processed = ArchDock::ThemeAssetProcessor::process(request);
@@ -3133,8 +3157,24 @@ bool PanelRegistry::importTheme(const QString &panelId, const QUrl &sourceUrl)
         currentPanel ? currentPanel->value(QStringLiteral("width"), 720).toInt() : 720,
         currentPanel ? currentPanel->value(QStringLiteral("height"), 76).toInt() : 76);
     const QString managedSource = managed.primarySurfacePath();
+    bool decoded = false;
     QVariantMap analysis = analyzeThemeSource(
-        managedSource, managed.manifestPath(), targetSize);
+        managedSource, managed.manifestPath(), targetSize, &decoded);
+    // Artwork that cannot be read whole (a file cut short) is no theme: only
+    // now, decoding it, does that show. A 3D scene is kept unread.
+    if (!managedSource.isEmpty() && !decoded &&
+        QFileInfo(managedSource).suffix().compare(QStringLiteral("blend"), Qt::CaseInsensitive) != 0)
+    {
+        const QString reason = analysis.value(QStringLiteral("themeAnalysisStatus")).toString();
+        const bool cleaned = materialized.reusedExisting || QDir(managed.sourceRoot()).removeRecursively();
+        setPanelValues(
+            panelId,
+            {{QStringLiteral("themeStatus"),
+              cleaned ? tr("%1 The active theme was kept.").arg(reason)
+                      : tr("%1 The active theme was kept; new artwork cleanup failed at %2.")
+                            .arg(reason, managed.sourceRoot())}});
+        return false;
+    }
     if (managedSource.isEmpty())
     {
         analysis.insert(QStringLiteral("themeSourceKind"), QString{});
@@ -3485,6 +3525,7 @@ bool PanelRegistry::renderWithQt(RenderRequest *request, QString *errorMessage) 
     processingRequest.targetSize = QSize(request->width, request->height);
     processingRequest.scaleFactors = {1.0};
     processingRequest.fit = request->fit;
+    processingRequest.decodeSize = drawnSize(request->sourcePath, processingRequest.targetSize, request->fit);
     processingRequest.cleanupRequirements = {QStringLiteral("none")};
     const ArchDock::ThemeAssetProcessingResult processed =
         ArchDock::ThemeAssetProcessor::process(processingRequest);
@@ -3719,12 +3760,15 @@ void PanelRegistry::pruneGeneratedRenders(const QString &currentPath)
     // Generated history is disposable; persisted and in-flight references are
     // not. Failure to inspect references must never turn into permission to
     // remove an asset needed by recovery.
-    const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    const QDir data(ArchDock::followedPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
     QSet<QString> references;
     const auto protectPath = [&references](const QString &value) {
         const QUrl url(value);
         const QString path = url.isLocalFile() ? url.toLocalFile() : value;
-        if (QDir::isAbsolutePath(path)) references.insert(QDir::cleanPath(path));
+        if (!QDir::isAbsolutePath(path) || references.contains(QDir::cleanPath(path))) return;
+        references.insert(QDir::cleanPath(path));
+        // A render's own path is written with no links in it.
+        references.insert(ArchDock::followedPath(path));
     };
     const auto protect = [&](const auto &self, const QJsonValue &value) -> void {
         if (value.isString()) protectPath(value.toString());

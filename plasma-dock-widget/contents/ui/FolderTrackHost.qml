@@ -621,8 +621,10 @@ PlasmaCore.Dialog {
                     if (!curves[step]) curves[step] = []
                     curves[step].push(curve)
                     chosen = settle(curve)
-                    if (!nearest && chosen.places.every(onScreen)) nearest = chosen
-                    if (chosen.places.every(clear)) {
+                    // (Nor is a name cut off at the screen's edge.)
+                    const whole = chosen.places.every(function(place) { return onScreen(place, true) })
+                    if (!nearest && whole) nearest = chosen
+                    if (whole && chosen.places.every(clear)) {
                         cleared = chosen
                         if (!chosen.layout.windowed) break spans
                         break

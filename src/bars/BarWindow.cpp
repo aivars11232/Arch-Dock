@@ -64,6 +64,7 @@ BarWindow::BarWindow(Plasma::Corona *corona, Plasma::Containment *containment, c
     if (QQuickItem *root = rootObject())
     {
         connect(root, SIGNAL(wantedLengthChanged()), this, SIGNAL(wantedLengthChanged()));
+        connect(root, SIGNAL(fittingLengthChanged()), this, SIGNAL(fittingLengthChanged()));
         connect(root, SIGNAL(wantedThicknessChanged()), this, SIGNAL(wantedThicknessChanged()));
         connect(root, SIGNAL(widerByChanged()), this, SIGNAL(wantedThicknessChanged()));
         connect(root, SIGNAL(wantedReachChanged()), this, SIGNAL(wantedReachChanged()));
@@ -90,6 +91,12 @@ int BarWindow::wantedLength() const
 {
     const QQuickItem *root = rootObject();
     return root ? root->property("wantedLength").toInt() : 0;
+}
+
+int BarWindow::fittingLength() const
+{
+    const QQuickItem *root = rootObject();
+    return root ? root->property("fittingLength").toInt() : 0;
 }
 
 int BarWindow::wantedThickness() const

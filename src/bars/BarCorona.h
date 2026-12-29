@@ -97,6 +97,8 @@ public:
     // Where this bar's widget window shows on the screen; empty once it
     // closed.
     Q_INVOKABLE void setWidgetWindow(QObject *containment, const QRect &area);
+    // Whether the widget window that shows now is that bar's.
+    [[nodiscard]] bool widgetWindowIsFor(const QString &barId) const;
 
 Q_SIGNALS:
     // A widget was removed from a bar through its own menu, not because the

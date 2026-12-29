@@ -129,6 +129,18 @@ void BarHost::start()
         else if (path == m_windowsFile)
             readWindowsFile();
     });
+    connect(m_corona, &Plasma::Corona::editModeChanged, this, [this](bool editing)
+    {
+        nameEditModeEntry(m_corona->action(QStringLiteral("edit mode")), editing);
+        for (Plasma::Containment *bar : m_corona->barContainments())
+            nameEditModeEntry(bar->internalAction(QStringLiteral("configure")), editing);
+        scheduleLayout();
+    });
+    connect(m_corona, &BarCorona::widgetWindowChanged, this, [this](const QRect &area)
+    {
+        m_widgetWindow = area;
+        scheduleLayout();
+    });
     QDBusConnection bus = QDBusConnection::sessionBus();
     m_backendWatcher = new QDBusServiceWatcher(BackendService, bus,
         QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this);
@@ -185,18 +197,6 @@ void BarHost::start()
                                                              QStringLiteral("removeBarWidget"));
         remove << barId << key;
         QDBusConnection::sessionBus().asyncCall(remove);
-    });
-    connect(m_corona, &Plasma::Corona::editModeChanged, this, [this](bool editing)
-    {
-        nameEditModeEntry(m_corona->action(QStringLiteral("edit mode")), editing);
-        for (Plasma::Containment *bar : m_corona->barContainments())
-            nameEditModeEntry(bar->internalAction(QStringLiteral("configure")), editing);
-        scheduleLayout();
-    });
-    connect(m_corona, &BarCorona::widgetWindowChanged, this, [this](const QRect &area)
-    {
-        m_widgetWindow = area;
-        scheduleLayout();
     });
     connect(m_corona, &BarCorona::widgetMoved, this, [this](const QString &barId, const QString &key, int index)
     {
@@ -416,6 +416,7 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
             // any widget can start a program.
             m_wholeCollections.reset();
             connect(bar, &BarWindow::wantedLengthChanged, this, &BarHost::scheduleLayout);
+            connect(bar, &BarWindow::fittingLengthChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedThicknessChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedEdgeReachChanged, this, &BarHost::scheduleLayout);
@@ -571,7 +572,7 @@ void BarHost::layoutBars()
             if (record->lengthMode == QStringLiteral("fill"))
                 length = room;
             else if (record->lengthMode == QStringLiteral("fit"))
-                length = std::clamp(wanted, record->minimumLength, record->maximumLength);
+                length = std::clamp(window ? window->fittingLength() : 0, record->minimumLength, record->maximumLength);
             requests.append({record->id, record->alignment, record->order, length, record->offset});
         }
 
@@ -688,8 +689,9 @@ void BarHost::evaluateBars()
         input.locks.pointerInside = bar->pointerInside();
         input.locks.popupOpen = popupOpen(bar);
         bar->setPopupOpen(input.locks.popupOpen);
-        // Panel Studio edits this bar: it stays shown, so its changes show.
-        input.locks.editMode = record.heldShown;
+        // Panel Studio edits this bar, or it is in edit mode, or its widget
+        // window is open: it stays shown, so its changes show.
+        input.locks.editMode = record.heldShown || m_corona->isEditMode() || m_corona->widgetWindowIsFor(record.id);
         const bool conceal = ArchDock::decidePanelVisibility(input) == ArchDock::PanelVisibilityDecision::Conceal;
         qCDebug(archdockBars) << record.id << record.visibilityMode << "conceal" << conceal << "pointer"
                               << input.locks.pointerInside << "popup" << input.locks.popupOpen << "windows"

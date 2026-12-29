@@ -3,6 +3,7 @@
 
 #include "PresetCatalog.h"
 #include "../persistence/ConfigurationBackup.h"
+#include "../persistence/FollowedPath.h"
 
 #include <QDir>
 #include <QFile>
@@ -229,7 +230,7 @@ std::optional<Definition> savePreset(const QString &root,
         !QDir(QDir(root).filePath(iconDirectoryName)).entryList({QStringLiteral("*.json")}, QDir::Files).isEmpty();
     const QString standardRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
         .filePath(QStringLiteral("presets"));
-    ConfigurationBackup backup = QFileInfo(root).absoluteFilePath() == QFileInfo(standardRoot).absoluteFilePath()
+    ConfigurationBackup backup = followedPath(root) == followedPath(standardRoot)
         ? ConfigurationBackup{} : ConfigurationBackup(QDir(root).filePath(QStringLiteral(".config-backups")),
             {{QStringLiteral("presets"), {root, true}}});
     QString backupId;

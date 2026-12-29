@@ -957,8 +957,11 @@ private:
                                                                 const QRect &screen,
                                                                 const ArchDock::EdgePlanPanel &placed) const;
     // Plans the edges with Plasma panels again and asks Plasma for each panel
-    // whose place or length limits changed.
+    // whose place or length limits changed, or that Plasma has moved to another
+    // screen.
     void planEdgesAgain();
+    // Where KWin shows the panel's window; nothing while it is not known.
+    [[nodiscard]] std::optional<QRectF> nativePanelFrame(const QString &panelId) const;
     // Whether KWin shows a panel further from its edge than Plasma holds it:
     // beside the room another panel keeps there.
     [[nodiscard]] bool shownFurtherIn(const QString &panelId) const;
@@ -1415,6 +1418,9 @@ private:
         std::optional<int> thickness;
     };
     QHash<QString, NativeEdgeAsked> m_nativeEdgeAsked;
+    // Where on another screen a panel's window was when Plasma was last asked
+    // to bring it back: asked once for each such place, until it is back.
+    QHash<QString, std::pair<QString, QRectF>> m_broughtBackFrom;
     // The edges are planned again a moment after a report or a Plasma panel
     // window changes, once for a burst of them.
     QTimer m_edgePlanTimer;

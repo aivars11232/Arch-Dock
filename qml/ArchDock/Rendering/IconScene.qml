@@ -990,8 +990,12 @@ Item {
                 const s = Math.max(width, height) / 512 * 1.1
                 context.scale(s, s)
                 const reach = Math.ceil(Math.hypot(width, height) / 2 / s) + 2
+                // The texture's middle on the stand's middle, as on a 3D
+                // stand: one texture is wider than the stand, and some do not
+                // meet themselves at their edges.
+                context.translate(-256, -256)
                 context.fillStyle = context.createPattern(String(textureSource), "repeat")
-                context.fillRect(-reach, -reach, 2 * reach, 2 * reach)
+                context.fillRect(256 - reach, 256 - reach, 2 * reach, 2 * reach)
             }
             function trace(context, faces) {
                 context.beginPath()
@@ -1080,16 +1084,21 @@ Item {
                     // A moving stand's step painted before, here or under
                     // another icon with the same stand, is copied.
                     const moving = root.pedestalMotionActive
+                    // Kept in the screen's own pixels, more than the canvas's
+                    // size says where the screen is shown larger.
+                    const ratio = Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
                     const key = moving ? [pedestalLayer.paintKey, textureLoaded, pedestalLayer.spinStep,
-                                          pedestalLayer.wobbleStep].join("|") : ""
+                                          pedestalLayer.wobbleStep, ratio].join("|") : ""
                     const painted = moving ? StandFrames.frame(key) : null
                     if (painted) {
+                        context.scale(1 / ratio, 1 / ratio)
                         context.drawImage(painted, 0, 0)
                         return
                     }
                     paintStand(context)
                     if (moving)
-                        StandFrames.keep(key, context.getImageData(0, 0, width, height))
+                        StandFrames.keep(key, context.getImageData(0, 0, Math.round(width * ratio),
+                                                                   Math.round(height * ratio)))
                 }
                 function paintStand(context) {
                     const faces = pedestalLayer.project(root.pedestalLayout.tilt + pedestalLayer.drawnWobble,
