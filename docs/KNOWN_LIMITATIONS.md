@@ -613,8 +613,8 @@ list, whenever they were removed.
 A change in Panel Studio shows on the panel on the desktop at once; Apply or
 OK keeps it and Cancel or closing the window drops it. Some changes still
 wait for Apply: whether the panel is shown or hidden and how it hides, and
-importing, re-rendering or clearing a panel's artwork, which are file
-operations. An edge panel or bar that hides stays in view while Panel
+importing a decoration package or clearing one, which are file operations (a
+picture chosen there shows at once). An edge panel or bar that hides stays in view while Panel
 Studio edits it, also after Apply gives it a hiding mode; it hides as set
 once the Studio closes or turns to another panel. A free panel given a new
 position keeps its distance from the other free panels, so it may stand a
@@ -682,6 +682,9 @@ changes no behaviour.
   lets panels on one edge cover each other, and places a centred panel or one
   fitting its content without its offset. Two such panels moved to the same
   corner of one edge and set to a length stand side by side.
+- A panel that fills its edge goes on filling it under a preset with a length
+  of its own; choose Fit content or Custom under Size > Length to give it that
+  length.
 - Size > Length offers Fill only while no other switched-on panel or bar
   stands on that edge of that screen, and Edge does not offer an edge another
   switched-on panel fills. For a panel of a saved profile the profile's own

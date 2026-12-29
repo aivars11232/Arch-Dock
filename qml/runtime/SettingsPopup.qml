@@ -1645,7 +1645,11 @@ Window {
             : panelValue("color", "")).trim();
         const free = !isNativePanel();
         const themeId = String(panelValue("completeThemeId", "") || panelValue("panelThemeId", ""));
-        const look = material !== "theme" ? lookLabel(material)
+        // A decoration is drawn in the panelpaper's place, in its own colours,
+        // and a picture in its own.
+        const decoration = fieldOffered("panelDecorationAnimation")
+            ? DecorationCatalogue.decoration(String(panelValue("panelDecoration", ""))) : null;
+        const look = decoration ? decoration.name : material !== "theme" ? lookLabel(material)
             : themeId.length > 0 && String((selectedPreviewTheme || {}).id || "") === themeId
             && String(selectedPreviewTheme.name || "").length > 0
             ? String(selectedPreviewTheme.name) : optionLabel("appearance", panelValue("appearance", flat.appearance || "glass"));
@@ -1656,9 +1660,10 @@ Window {
                 ? qsTr("Free, at %1, %2").arg(Math.round(Number(panelValue("x", 0)))).arg(Math.round(Number(panelValue("y", 0))))
                 : optionLabel("edge", panelValue("edge", "bottom"))),
             readOnlyRow(qsTr("Layout"), optionLabel("layout", panelValue("layout", "adaptive"))),
-            readOnlyRow(qsTr("Panelpaper"), look),
-            readOnlyRow(qsTr("Color"), color.length > 0 ? color : qsTr("Default")),
-            readOnlyRow(qsTr("Opacity"), Math.round(Number(panelValue("opacity", 0.9)) * 100) + "%")]
+            readOnlyRow(decoration ? qsTr("Decoration") : qsTr("Panelpaper"), look)]
+            .concat(fieldOffered("color") || fieldOffered("scene3DColor")
+                ? [readOnlyRow(qsTr("Color"), color.length > 0 ? color : qsTr("Default"))] : [])
+            .concat([readOnlyRow(qsTr("Opacity"), Math.round(Number(panelValue("opacity", 0.9)) * 100) + "%")])
             .concat(Number(panelValue("panelGlow", 0)) > 0 && panelGlowApplies()
                 ? summaryRows(["panelGlow", "panelGlowReach", "panelGlowColor"]) : [])
             .concat(Boolean(panelValue("hologramPanel", false))
@@ -2880,17 +2885,24 @@ Window {
         }
         artifactDraft = {};
         const before = currentSession();
+        let shown = true;
         if (!fieldOffered("panelPicture"))
             changeWhole(function() {
-                root.stageSession(EditorModel.withoutLook(root.currentSession()));
+                // A decoration goes by itself where nothing else is in the
+                // picture's way: a panel in 3D stays one.
+                root.stageSession(EditorModel.setPanelValue(root.currentSession(), "panelDecoration", ""));
                 root.refreshProjection();
+                if (root.fieldOffered("panelPicture"))
+                    return;
+                root.stageSession(EditorModel.withoutLook(root.currentSession()));
+                shown = root.refreshProjection();
             });
         if (fieldOffered("panelPicture")) {
             pictureRow = { key: "panelPicture" };
             usePicture(url);
             if (studioError.length === 0)
                 return;
-        } else {
+        } else if (shown) {
             studioError = qsTr("This panel is drawn in segments, each with a background of its own, so a picture would not show on it.");
         }
         // The look it had stays.
@@ -3147,10 +3159,13 @@ Window {
                 return;
             performStudioAction(newPanelEdge === "free" ? "create-free" : "create-edge", { edge: newPanelEdge });
         } else if (action === "load-built-in-theme") {
+            // Judged, as the theme cards are, with what is changed here and
+            // not applied yet.
+            const draft = EditorModel.transactionPanelCandidate(currentSession());
             const candidate = auditionActive
                 ? (auditionStatus.editorProjection.themeCandidates || {})[String(data.themeId || "")]
-                : profileMode ? panelController.profilePanelThemeCandidate(profileId, selectedPanelId, String(data.themeId || ""))
-                : panelController.panelThemeCandidate(selectedPanelId, String(data.themeId || ""));
+                : profileMode ? panelController.profilePanelThemeCandidate(profileId, selectedPanelId, String(data.themeId || ""), draft)
+                : panelController.panelThemeCandidate(selectedPanelId, String(data.themeId || ""), draft);
             if (!candidate || candidate.success !== true) {
                 studioError = qsTr("This theme cannot be loaded here: %1.")
                     .arg(CapabilityModel.reasonLabel(candidate ? candidate.errorCode : ""));

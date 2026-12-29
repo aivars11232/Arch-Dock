@@ -793,6 +793,43 @@ bool normalizeFreeHostRecord(QVariantMap *panel)
     return changed;
 }
 
+ArchDock::CapabilityResolution resolvedUnder(const ArchDock::PanelDefinition &panel,
+                                             const ArchDock::ThemeCapabilityProfile &theme)
+{
+    using Resolver = ArchDock::PanelCapabilityResolver;
+    return Resolver::resolve(panel, Resolver::productionHostProfile(panel.host.kind), theme,
+                             Resolver::productionRenderers(), Resolver::productionPlatform());
+}
+
+struct OtherWay
+{
+    QVariantMap values;
+    ArchDock::CapabilityResolution resolution;
+};
+
+// How a panel closes under a theme refused for nothing but the panel's own
+// way of closing. Nothing when it was refused for something else, or taken.
+std::optional<OtherWay> otherWayToClose(const ArchDock::CapabilityResolution &refused, const QVariantMap &panel,
+                                        const ArchDock::ThemeCapabilityProfile &theme)
+{
+    if (refused.available
+        || refused.reason != ArchDock::CapabilityReasonCode::PresentationMechanismUnavailable)
+        return std::nullopt;
+    for (const QVariantMap &way : ArchDock::PanelSettingsSchema::otherWaysToClose(
+             panel.value(QStringLiteral("edge")).toString()))
+    {
+        QVariantMap record = panel;
+        record.insert(way);
+        const auto closing = ArchDock::PanelDefinition::fromLegacyMap(record);
+        if (!closing)
+            continue;
+        const auto resolution = resolvedUnder(*closing, theme);
+        if (resolution.available)
+            return OtherWay{way, resolution};
+    }
+    return std::nullopt;
+}
+
 }
 
 PanelRegistry::PanelRegistry(QObject *parent)
@@ -2724,7 +2761,7 @@ QVariantMap PanelRegistry::themeCandidateForTheme(const ArchDock::PanelDefinitio
             changes.insert(QStringLiteral("rendererTier"), preferred);
     }
 
-    const QVariantMap themeValues = changes;
+    QVariantMap themeValues = changes;
     if (panelLayer) {
         const auto platformTier = [](const QString &tier) {
             return tier == QStringLiteral("baked2.5d") || tier == QStringLiteral("true3d");
@@ -2814,14 +2851,17 @@ QVariantMap PanelRegistry::themeCandidateForTheme(const ArchDock::PanelDefinitio
             {QStringLiteral("values"), QVariantMap{}},
         };
     }
-    const ArchDock::CapabilityResolution resolution =
-        ArchDock::PanelCapabilityResolver::resolve(
-            *definition,
-            ArchDock::PanelCapabilityResolver::productionHostProfile(
-                definition->host.kind),
-            *profile,
-            ArchDock::PanelCapabilityResolver::productionRenderers(),
-            ArchDock::PanelCapabilityResolver::productionPlatform());
+    ArchDock::CapabilityResolution resolution = resolvedUnder(*definition, *profile);
+    // A theme without the panel's way of closing makes it close another way.
+    if (const auto way = otherWayToClose(resolution, candidateRecord, *profile))
+    {
+        resolution = way->resolution;
+        for (auto iterator = way->values.cbegin(); iterator != way->values.cend(); ++iterator)
+        {
+            normalizedChanges.insert(iterator.key(), iterator.value());
+            themeValues.insert(iterator.key(), iterator.value());
+        }
+    }
     if (!resolution.available)
     {
         return {
@@ -3114,14 +3154,13 @@ bool PanelRegistry::importTheme(const QString &panelId, const QUrl &sourceUrl)
     capabilityDefinition->surface.themePackageFormat = themePackageFormat;
     capabilityDefinition->surface.themePackageVersion = loaded.package->sourceVersion();
     capabilityDefinition->surface.themePackageId = loaded.package->definition().id;
-    const ArchDock::CapabilityResolution capabilityResolution =
-        ArchDock::PanelCapabilityResolver::resolve(
-            *capabilityDefinition,
-            ArchDock::PanelCapabilityResolver::productionHostProfile(
-                capabilityDefinition->host.kind),
-            *themeProfile,
-            ArchDock::PanelCapabilityResolver::productionRenderers(),
-            ArchDock::PanelCapabilityResolver::productionPlatform());
+    // The package is drawn by its own renderer, not by that of the look it
+    // replaces (`rendererTier` below).
+    capabilityDefinition->surface.rendererTier.clear();
+    ArchDock::CapabilityResolution capabilityResolution = resolvedUnder(*capabilityDefinition, *themeProfile);
+    const auto otherWay = otherWayToClose(capabilityResolution, capabilityDefinition->toLegacyMap(), *themeProfile);
+    if (otherWay)
+        capabilityResolution = otherWay->resolution;
     if (!capabilityResolution.available)
     {
         setPanelValues(
@@ -3221,6 +3260,8 @@ bool PanelRegistry::importTheme(const QString &panelId, const QUrl &sourceUrl)
         {QStringLiteral("themeRenderFit"), QString{}},
         {QStringLiteral("themeRenderOutcome"), managedSource.isEmpty()
              ? QStringLiteral("fallback") : QString{}}};
+    if (otherWay)
+        values.insert(otherWay->values);
     for (auto iterator = analysis.cbegin(); iterator != analysis.cend(); ++iterator)
     {
         values.insert(iterator.key(), iterator.value());

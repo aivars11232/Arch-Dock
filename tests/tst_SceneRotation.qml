@@ -543,6 +543,18 @@ TestCase {
         }
     }
 
+    // Told to move the items only, a panel the wheel has turned stands as its
+    // layout says again: nothing could turn it back.
+    function test_aPanelTurnedByTheWheelStandsStraightOnceOnlyItemsMove() {
+        const scene = stillScene({ layout: "square", panelMotionTarget: "panel" })
+        scene.stepMotion(2)
+        tryCompare(scene, "wheelRotationAngle", 30)
+        scene.panelDefinition = Object.assign({}, scene.panelDefinition, { panelMotionTarget: "both" })
+        compare(scene.wheelRotationAngle, 30)
+        scene.panelDefinition = Object.assign({}, scene.panelDefinition, { panelMotionTarget: "items" })
+        compare(scene.effectiveLayoutAngle, scene.layoutAngle)
+    }
+
     // ---- entries travel along the panel's own path -------
 
     function travelScene(overrides, properties) {

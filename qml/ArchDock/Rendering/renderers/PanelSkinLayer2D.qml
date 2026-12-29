@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 
 // One layer of a skinned panel: its asset cut into fixed ends and a
 // stretched or tiled middle, tinted when the asset is a mask, and rasterised
@@ -19,7 +20,7 @@ Item {
     property real motionOffset: 0
     property real motionOverflow: 0
 
-    // Raster budget, in pixels per axis. Zero keeps Qt's own behaviour: the
+    // Raster budget, in the screen's pixels per axis. Zero keeps Qt's own behaviour: the
     // asset is decoded at its natural size and every size it has been drawn at
     // stays in the shared pixmap cache. A positive budget rasterises the layer
     // at the size it is actually drawn, capped, and drops it from that cache
@@ -28,31 +29,46 @@ Item {
     property int rasterBudget: 0
     property bool cacheImage: true
 
-    readonly property int rasterWidth: rasterBudget > 0
-        ? Math.max(1, Math.min(rasterBudget, Math.ceil(outputWidth()))) : 0
-    readonly property int rasterHeight: rasterBudget > 0
-        ? Math.max(1, Math.min(rasterBudget, Math.ceil(height))) : 0
+    // A drawing is read at any size, on each axis its own, and Qt reads it
+    // larger by the scale of the screen; a picture of pixels is only ever made
+    // smaller, both axes alike.
+    readonly property bool drawing: /\.svgz?$/i.test(source)
+    // Without a window Qt takes the scale of the largest screen.
+    readonly property real screenScale: Window.window ? Window.window.devicePixelRatio
+        : Array.from(Qt.application.screens).reduce(function(most, screen) {
+            return Math.max(most, screen.devicePixelRatio)
+        }, 1)
 
-    // With a raster budget the asset is decoded at the size it is drawn, and
-    // Qt applies sourceClipRect to that scaled image, not to the asset's own
-    // pixels. The declared rectangle is therefore scaled the same way. Left in
-    // natural pixels it cuts a natural-sized piece out of a smaller picture,
-    // and the artwork is drawn shrunk into the top-left corner of its layer.
+    readonly property int rasterWidth: rasterBudget > 0
+        ? Math.max(1, Math.min(rasterBudget, Math.ceil(outputWidth() * screenScale))) : 0
+    readonly property int rasterHeight: rasterBudget > 0
+        ? Math.max(1, Math.min(rasterBudget, Math.ceil(height * screenScale))) : 0
+
+    // The size the asset is asked for (0: its own), and the layer's piece of
+    // it. Qt applies sourceClipRect to the picture as it was read, not to the
+    // asset's own pixels, so the declared rectangle is scaled as the picture
+    // is. Left in the asset's pixels it cuts a piece out of a smaller or a
+    // larger picture: the artwork is drawn shrunk into the top left corner of
+    // its layer, or only a part of it, enlarged.
     readonly property var rasterSource: {
         const rect = sourceRectangle()
-        if (rasterBudget <= 0 || rect.width <= 0 || rect.height <= 0)
-            return { width: 0, height: 0, clip: rect }
         const natural = assetDefinition && assetDefinition.naturalSize
             ? assetDefinition.naturalSize : ({})
-        const scaleX = rasterWidth / rect.width
-        const scaleY = rasterHeight / rect.height
+        const wide = Math.max(numeric(natural.width, 0), rect.x + rect.width)
+        const high = Math.max(numeric(natural.height, 0), rect.y + rect.height)
+        const sized = rasterBudget > 0 && rect.width > 0 && rect.height > 0
+        const own = drawing ? screenScale : 1
+        let scaleX = sized ? rasterWidth / rect.width : own
+        let scaleY = sized ? rasterHeight / rect.height : own
+        if (sized && !drawing)
+            scaleX = scaleY = Math.min(1, Math.max(scaleX, scaleY), rasterBudget / Math.max(rect.width, rect.height))
+        const left = Math.round(rect.x * scaleX), top = Math.round(rect.y * scaleY)
+        const asked = sized && (drawing || scaleX < 1)
         return {
-            width: Math.max(1, Math.round(Math.max(
-                numeric(natural.width, 0), rect.x + rect.width) * scaleX)),
-            height: Math.max(1, Math.round(Math.max(
-                numeric(natural.height, 0), rect.y + rect.height) * scaleY)),
-            clip: Qt.rect(Math.round(rect.x * scaleX), Math.round(rect.y * scaleY),
-                          rasterWidth, rasterHeight)
+            width: asked ? Math.max(1, Math.ceil(wide * scaleX / own - 0.001)) : 0,
+            height: asked ? Math.max(1, Math.ceil(high * scaleY / own - 0.001)) : 0,
+            clip: Qt.rect(left, top, Math.round((rect.x + rect.width) * scaleX) - left,
+                          Math.round((rect.y + rect.height) * scaleY) - top)
         }
     }
 

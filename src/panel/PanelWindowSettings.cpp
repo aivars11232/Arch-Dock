@@ -1147,7 +1147,9 @@ QVariantList PanelWindow::panelSettingsEditorFields(
         {
         case ArchDock::EditorCapability::ScreenPlacement:
             // Another display is all this control can choose.
-            available = QGuiApplication::screens().size() > 1;
+            // A free panel on the desktop is dragged there: its place is
+            // Plasma's. One kept in a profile is made anew where it says.
+            available = QGuiApplication::screens().size() > 1 && (!freeHost || inProfile);
             break;
         case ArchDock::EditorCapability::ContentType:
         case ArchDock::EditorCapability::SurfaceOpacity:
@@ -2900,6 +2902,24 @@ PanelWindow::preparePanelSettingsDraftOn(
             request.panelValues.insert(key, QStringLiteral("open"));
         draft = prepared();
     }
+    // Another look may lack the panel's way of closing (a skin that splits in
+    // two, exchanged for a plain surface). That is no reason to refuse the
+    // look: the panel closes along its length instead, and stands open where
+    // it cannot. A way asked for by this very change is refused as ever.
+    const QString wayKey = QStringLiteral("collapseMechanism");
+    if (!draft.has_value() && outcome
+        && outcome->errorMessage == ArchDock::capabilityReasonCodeName(
+               ArchDock::CapabilityReasonCode::PresentationMechanismUnavailable)
+        && wanted(wayKey) == stored.value(wayKey).toString())
+    {
+        const auto others = ArchDock::PanelSettingsSchema::otherWaysToClose(wanted(QStringLiteral("edge")));
+        for (auto way = others.cbegin(); way != others.cend() && !draft.has_value(); ++way)
+        {
+            opened.append(way->keys());
+            request.panelValues.insert(*way);
+            draft = prepared();
+        }
+    }
     if (!draft.has_value())
     {
         return std::nullopt;
@@ -3722,13 +3742,13 @@ QVariantMap PanelWindow::applyProfilePanelSettings(const QString &profileId, con
 }
 
 QVariantMap PanelWindow::profilePanelThemeCandidate(const QString &profileId, const QString &panelId,
-                                                    const QString &themeId) const
+                                                    const QString &themeId, const QVariantMap &draftValues) const
 {
     const auto panel = m_profileManager ? m_profileManager->profilePanel(profileId, panelId) : std::nullopt;
     if (!panel)
         return {{QStringLiteral("success"), false}, {QStringLiteral("errorCode"), QStringLiteral("profile-panel-not-found")},
                 {QStringLiteral("values"), QVariantMap{}}};
-    return themeCandidateFor(*panel, themeId);
+    return themeCandidateFor(*panel, themeId, draftValues);
 }
 
 QVariantMap PanelWindow::applyPanelSettingsTransaction(

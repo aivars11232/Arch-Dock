@@ -1,3 +1,4 @@
+#include "model/PanelEdgeSize.h"
 #include "presets/PresetApplication.h"
 #include "presets/PresetDefaultStore.h"
 #include "presets/PresetPreviewRecovery.h"
@@ -38,6 +39,7 @@ private slots:
     void aPanelWithMuchOnItCanBeTried();
     void sessionSceneEditDraftsCommitsAndRecovers();
     void anEdgeChangedInATrialTurnsThePresetsSize();
+    void aPresetThatFitsItsContentEndsFill();
     void anImportedPictureStaysWithItsPanel();
 };
 
@@ -1150,6 +1152,34 @@ void PresetPreviewSessionTest::anEdgeChangedInATrialTurnsThePresetsSize()
     QVERIFY(top);
     QCOMPARE(top->candidatePanel.placement.width, length);
     QCOMPARE(top->candidatePanel.placement.height, thickness);
+}
+
+// A panel that filled its edge and takes a preset that fits its content fits
+// it from then on: the preset after that, with a length of its own, gives it
+// that length and does not bring the filling back.
+void PresetPreviewSessionTest::aPresetThatFitsItsContentEndsFill()
+{
+    const auto panel = PanelPresetDefinition::fromVariantMap(PresetTestSupport::panelPresetMap());
+    QVERIFY(panel);
+    const auto lengthOf = [](const PanelDefinition &definition) { return panelLengthChoice(definition.toLegacyMap()); };
+    auto filling = PanelDefinition::defaults(QStringLiteral("bottom"), QStringLiteral("Bottom"),
+                                             QStringLiteral("bottom"), true).normalized();
+    filling.placement.dynamic = false;
+    filling.placement.lengthMode = QStringLiteral("fill");
+    QCOMPARE(lengthOf(filling), QStringLiteral("fill"));
+    const auto taking = [&](const PanelDefinition &from, bool fits) {
+        return PresetApplication::preparePanel(from, {}, *panel, {{QStringLiteral("dynamic"), fits}}, {});
+    };
+    const auto fitting = taking(filling, true);
+    QVERIFY(fitting);
+    QCOMPARE(lengthOf(fitting->candidatePanel), QStringLiteral("fit"));
+    const auto fixed = taking(fitting->candidatePanel, false);
+    QVERIFY(fixed);
+    QCOMPARE(lengthOf(fixed->candidatePanel), QStringLiteral("fixed"));
+    // One that fills its edge goes on filling it.
+    const auto kept = taking(filling, false);
+    QVERIFY(kept);
+    QCOMPARE(lengthOf(kept->candidatePanel), QStringLiteral("fill"));
 }
 
 QTEST_GUILESS_MAIN(PresetPreviewSessionTest)

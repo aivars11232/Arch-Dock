@@ -25,7 +25,7 @@ Item {
     // 1 keeps its colours and pattern as strong as the item's: a panel's or a
     // stand's look (0 an icon, a light of its own).
     property real keep: 0
-    readonly property real pixelRatio: Math.max(1, Screen.devicePixelRatio)
+    readonly property real pixelRatio: Math.max(1, Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio)
 
     function part(name) {
         return (colours || ({}))[name] || ({ colour: "#ffffff", own: true })

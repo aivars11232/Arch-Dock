@@ -93,7 +93,10 @@ QVariantMap ItemPicture::tones(const QImage &picture, const QVariantList &areas)
     qreal sum = 0, red = 0, green = 0, blue = 0, weight = 0;
     for (const QVariant &area : areas)
     {
-        const QRect inside = area.toRectF().toAlignedRect().intersected(picture.rect());
+        const QRectF asked = area.toRectF();
+        const QRect inside = QRectF(asked.x() * picture.width(), asked.y() * picture.height(),
+                                    asked.width() * picture.width(), asked.height() * picture.height())
+                                 .toAlignedRect().intersected(picture.rect());
         if (inside.isEmpty()) continue;
         const QImage part = picture.copy(inside).scaled(32, 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         for (int y = 0; y < part.height(); ++y)

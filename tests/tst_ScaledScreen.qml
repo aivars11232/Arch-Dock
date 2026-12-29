@@ -22,6 +22,7 @@ TestCase {
             hostCapabilities: ({ rotation: { available: true } })
         }
     }
+    Component { id: layerComponent; PanelSkinLayer2D {} }
     Component { id: iconComponent; IconScene { logicalSize: 96; width: 200; height: 200 } }
 
     readonly property string pictures: String(Qt.resolvedUrl("fixtures/pictures/"))
@@ -50,6 +51,54 @@ TestCase {
         for (const x of [104, 120, 160, 198])
             for (const y of [2, 50, 98])
                 verify(mask.contains(Qt.point(x, y)), x + "," + y + " is solid")
+    }
+
+    // A layer of a theme shows its piece of the artwork, whole: the picture
+    // has four fields side by side, each darker in its lower half.
+    function test_aThemesLayerShowsItsOwnPiece_data() {
+        const rows = []
+        for (const file of ["eight-fields.svg", "eight-fields.png"]) {
+            // The three pieces of a skin, at the artwork's own size.
+            rows.push({ tag: file + " start", file: file, role: "split-start", budget: 0, x: 0, across: 100, fields: ["red"] })
+            rows.push({ tag: file + " middle", file: file, role: "split-center", budget: 0, x: 100, across: 200, fields: ["green", "blue"] })
+            rows.push({ tag: file + " end", file: file, role: "split-end", budget: 0, x: 300, across: 100, fields: ["white"] })
+            // A platform, at the size it is drawn.
+            for (const size of [[200, 100], [300, 90], [440, 220], [120, 200]])
+                for (const budget of [2048, 128])
+                    rows.push({ tag: file + " platform " + size.join(" x ") + ", at most " + budget, file: file, role: "rear",
+                                budget: budget, x: 0, across: 400, width: size[0], height: size[1],
+                                fields: ["red", "green", "blue", "white"] })
+        }
+        return rows
+    }
+
+    function test_aThemesLayerShowsItsOwnPiece(data) {
+        const layer = createTemporaryObject(layerComponent, testWindow.contentItem, {
+            width: data.width || 400, height: data.height || 200, rasterBudget: data.budget, source: pictures + data.file,
+            fixedStartPixels: 100, fixedEndPixels: 100,
+            assetDefinition: { id: "art", naturalSize: { width: 400, height: 200 } },
+            layerDefinition: { id: "piece", role: data.role, sourceRect: { x: data.x, y: 0, width: data.across, height: 200 } } })
+        verify(layer)
+        verify(layer.ready)
+        verify(waitForRendering(layer))
+        const picture = grabImage(testWindow.contentItem), left = layer.outputX(), piece = layer.outputWidth() / data.fields.length
+        for (let field = 0; field < data.fields.length; ++field)
+            for (const across of [0.15, 0.5, 0.85])
+                for (const down of [0.1, 0.4, 0.6, 0.9]) {
+                    const x = (left + (field + across) * piece) * ratio, y = layer.height * down * ratio
+                    const light = down < 0.5 ? 255 : 127, name = data.fields[field]
+                    const wanted = [name === "red" || name === "white", name === "green" || name === "white",
+                                    name === "blue" || name === "white"].map(function(on) { return on ? light : 0 })
+                    const found = [picture.red(x, y), picture.green(x, y), picture.blue(x, y)]
+                    for (let part = 0; part < 3; ++part)
+                        verify(Math.abs(found[part] - wanted[part]) < 24,
+                               name + " at " + across + "," + down + ": " + found + " instead of " + wanted)
+                }
+        // As sharp as the screen shows it, and no larger than its limit.
+        if (data.budget > 0) {
+            verify(layer.imageItem.implicitWidth * (layer.drawing ? ratio : 1) <= data.budget + 2)
+            verify(layer.imageItem.implicitHeight * (layer.drawing ? ratio : 1) <= data.budget + 2)
+        }
     }
 
     function surfaceWearing(picture) {
@@ -201,6 +250,68 @@ TestCase {
         for (let k = 0; k < painted.length; ++k)
             differing += Math.abs(painted[k] - copied[k]) > 3
         compare(differing, 0, "pixels that changed when the stand was copied")
+    }
+
+    // What a bar's widgets stand on is measured where they stand: here on the
+    // red or on the blue half of a repeated picture.
+    function test_aBarIsMeasuredWhereItsWidgetsStand() {
+        const bar = createTemporaryObject(panelComponent, testWindow.contentItem, {
+            surfaceSpanBefore: 100, surfaceSpanAfter: 420, surfaceSpanThickness: 76, panelDefinition: {
+                edge: "bottom", layout: "horizontal", iconSize: 40, appearance: "picture", barGlass: "one", barGlassRoom: 0,
+                panelPicture: pictures + "red-blue.png", opacity: 1, rendererTier: "procedural2d", panelPictureDepth: 0 } })
+        verify(bar)
+        bar.barGlassPlaces = [{ x: 200, y: 20, width: 12, height: 36 }]
+        verify(bar.surfaceSpanned)
+        const surface = findChild(bar, "procedural-surface-canvas")
+        tryVerify(function() { return surface.available && surface.materialLoaded }, 5000)
+        tryVerify(function() { return bar.barGlassUnder !== null }, 5000, "the bar is measured")
+        let red = 0, blue = 0
+        for (let x = 60; x < bar.barLength - 80 && (red < 2 || blue < 2); x += 15) {
+            bar.barGlassPlaces = [{ x: x, y: 20, width: 12, height: 36 }]
+            const place = bar.glassOnSurface[0]
+            // Without the glass, which lies over the picture.
+            const context = surface.getContext("2d")
+            const seen = [0.05, 0.5, 0.95].map(function(share) {
+                const at = context.getImageData(Math.round((Number(place.x) + share * 12) * ratio), Math.round((Number(place.y) + 18) * ratio), 1, 1).data
+                return at[0] > at[2] ? "red" : "blue"
+            })
+            if (seen[0] !== seen[1] || seen[1] !== seen[2] || (seen[0] === "red" ? red : blue) >= 2) continue
+            seen[0] === "red" ? ++red : ++blue
+            bar.barGlassUnder = null
+            bar.measureSurfaceTone()
+            tryVerify(function() { return bar.barGlassUnder !== null }, 5000)
+            const colour = bar.barGlassUnder.colour
+            compare(colour.r > colour.b ? "red" : "blue", seen[0], "measured at " + x + ": " + colour)
+        }
+        compare([red, blue], [2, 2], "places looked at on either colour")
+    }
+
+    // A canvas is painted anew when the screen's scale changes: kept as it
+    // was, it is shown stretched and soft.
+    function test_canvasesArePaintedAnewAtANewScale_data() {
+        return [{ tag: "panelpaper", canvas: "procedural-surface-canvas" }, { tag: "icon tile", canvas: "icon-tile-surface" },
+                { tag: "stand", canvas: "icon-pedestal-canvas" }]
+    }
+
+    function test_canvasesArePaintedAnewAtANewScale(data) {
+        const holder = data.tag === "panelpaper"
+            ? createTemporaryObject(panelComponent, testWindow.contentItem, { panelDefinition: {
+                layout: "circular", layoutRadius: 150, iconSize: 40, appearance: "metallic", opacity: 1, rendererTier: "procedural2d" } })
+            : createTemporaryObject(iconComponent, testWindow.contentItem, { tileSettings: {
+                iconTileMode: "custom", iconTileShape: "rounded", iconTileThickness: 6, iconTileBevel: 3, pedestalShape: "disc", pedestalMaterial: "metallic" } })
+        verify(holder)
+        const canvas = findChild(holder, data.canvas)
+        verify(canvas, "the canvas is there")
+        tryVerify(function() { return canvas.available }, 5000)
+        verify(waitForRendering(holder))
+        compare(canvas.ratio, ratio)
+        paintSpy.target = canvas
+        wait(100)
+        paintSpy.clear()
+        // (The scale of a screen cannot be changed in a test.)
+        canvas.ratioChanged()
+        paintSpy.wait(3000)
+        verify(paintSpy.count > 0)
     }
 
     SignalSpy { id: paintSpy; signalName: "painted" }

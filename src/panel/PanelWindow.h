@@ -109,10 +109,11 @@ public:
     // wants Arch Dock to stay stopped and releases the KWin watcher whose
     // window reports would start it again; a stop signal stops it for now.
     QVariantMap stopIntentionally(const QString &reason);
-    // A built-in theme's values for Panel Studio to load into a panel's draft,
-    // without values for fields that do not act on that panel.
-    Q_INVOKABLE QVariantMap panelThemeCandidate(const QString &panelId,
-                                                const QString &themeId) const;
+    // A built-in theme's values for Panel Studio to load into a panel's draft
+    // (`draftValues`, its changes to the saved panel), without values for
+    // fields that do not act on that panel.
+    Q_INVOKABLE QVariantMap panelThemeCandidate(const QString &panelId, const QString &themeId,
+                                                const QVariantMap &draftValues = {}) const;
     // Panel Studio shows status readings now (a status source's switch on
     // its Segments page, a status pill in its preview): the sources are
     // sampled while it does.
@@ -324,7 +325,7 @@ public slots:
     QVariantMap applyProfilePanelSettings(const QString &profileId, const QString &panelId,
                                           qulonglong expectedRevision, const QVariantMap &panelValues);
     QVariantMap profilePanelThemeCandidate(const QString &profileId, const QString &panelId,
-                                           const QString &themeId) const;
+                                           const QString &themeId, const QVariantMap &draftValues = {}) const;
     QVariantMap applyPanelSettingsTransaction(
         const QString &panelId,
         qulonglong expectedRevision,
@@ -692,8 +693,8 @@ private:
     [[nodiscard]] QVariantMap presetResource(const QString &kind, const QString &presetId,
         bool builtInOnly = false) const;
     [[nodiscard]] QVariantMap presetEditorProjection(const ArchDock::PanelDefinition &candidate) const;
-    [[nodiscard]] QVariantMap themeCandidateFor(const ArchDock::PanelDefinition &candidate,
-                                                const QString &themeId) const;
+    [[nodiscard]] QVariantMap themeCandidateFor(const ArchDock::PanelDefinition &panel, const QString &themeId,
+                                                const QVariantMap &draftValues = {}) const;
     [[nodiscard]] std::optional<QVariantMap> presetFreeHostGeometry(
         const ArchDock::PanelDefinition &definition, QString *errorCode, bool *answered = nullptr) const;
     // `keepApart`: the widget moves on afterwards if it then stands too close

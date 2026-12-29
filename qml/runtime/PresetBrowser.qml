@@ -318,16 +318,22 @@ Item {
             // was.
             property string page: ""
             function showItems() {
-                const first = indexAt(1, contentY), item = first < 0 ? null : itemAtIndex(first)
-                const into = item ? contentY - item.y : 0
+                // The first card that shows, below a gap or a heading at the
+                // upper edge too, and how far that edge stands from its top.
+                let first = -1
+                for (let y = contentY; first < 0 && y < contentY + height; y += Math.max(1, spacing))
+                    first = indexAt(1, y)
+                const into = first < 0 ? 0 : contentY - itemAtIndex(first).y
                 const same = page === root.kind + "/" + root.scope
                 page = root.kind + "/" + root.scope
                 const before = contentY
                 model = root.items
                 if (!same || first < 0 || contentY === before)
                     return
-                positionViewAtIndex(Math.min(first, count - 1), ListView.Beginning)
-                contentY = Math.max(originY, Math.min(contentY + into, originY + contentHeight - height))
+                const index = Math.min(first, count - 1)
+                positionViewAtIndex(index, ListView.Beginning)
+                const card = itemAtIndex(index)
+                contentY = Math.max(originY, Math.min((card ? card.y : contentY) + into, originY + contentHeight - height))
             }
             Component.onCompleted: showItems()
             Connections {

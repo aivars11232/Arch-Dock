@@ -688,9 +688,12 @@ TestCase {
         verify(!alike(hiltOpen, hiltOpen.map(function() { return nothing }), 0.1), "the hilt is drawn there")
         const icon = findChild(scene, "panel-entry-2")
         verify(icon && !scene.entryClipActive)
+        verify(icon.sceneInputEnabled)
 
         scene.runtimeState = { presentationState: "collapsed", transitionState: "idle" }
         tryCompare(scene, "bladesOut", 0, 3000)
+        // The icons inside the hilt take no click, wherever Qt has them now.
+        verify(!icon.sceneInputEnabled)
         for (const blade of blades)
             tryVerify(function() { return !lit(blade, 0.2) && !lit(blade, 0.8) }, 3000, "no light at rest")
         tryVerify(function() { return alike(hiltAt(), hiltOpen, 0.15) }, 3000,

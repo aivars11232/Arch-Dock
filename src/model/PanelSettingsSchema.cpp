@@ -3,6 +3,7 @@
 
 #include "../PanelPlacement.h"
 #include "PanelDefinition.h"
+#include "PanelEdgeSize.h"
 
 #include <QHash>
 #include <QMetaType>
@@ -2112,6 +2113,14 @@ bool PanelSettingsSchema::standsPlain(const QString &key, const QVariant &value)
     if (key == QStringLiteral("presentationMode") || key == QStringLiteral("collapseMechanism"))
         return value.toString() == QStringLiteral("open");
     return key == QStringLiteral("layoutAngle") && qFuzzyIsNull(value.toDouble());
+}
+
+QList<QVariantMap> PanelSettingsSchema::otherWaysToClose(const QString &edge)
+{
+    const QString way = QStringLiteral("collapseMechanism"), open = QStringLiteral("open");
+    const QString along = isSideEdge(edge) ? QStringLiteral("vertical") : QStringLiteral("horizontal");
+    return {{{way, QStringLiteral("collapse-") + along}, {QStringLiteral("collapseAxis"), along}},
+            {{way, open}, {QStringLiteral("presentationMode"), open}}};
 }
 
 bool PanelSettingsSchema::isTransactionGlobalField(const QString &key)

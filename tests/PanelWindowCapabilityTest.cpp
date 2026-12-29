@@ -1230,6 +1230,7 @@ private slots:
     void nativePanelObservationsRequireUniqueFrame();
     void windowsOffTheTaskListStillCoverBars();
     void aWindowNamedAfterItAppearedIsShown();
+    void windowsAreTakenOnTheirOwnScreensDesktop();
     void windowIconsFollowTheInstalledApplications();
     void windowsCoverPanels();
     void showDesktopUncoversPanels();
@@ -1391,6 +1392,13 @@ private slots:
     void studioMagnificationRowsNeedMagnification();
     void studioArtworkButtonsNeedArtwork();
     void studioImportsAPictureAsPanelpaper();
+    void aLookWithoutThePanelsWayToCloseIsTaken();
+    void aThemeIsLoadedWithAnotherWayToClose_data();
+    void aThemeIsLoadedWithAnotherWayToClose();
+    void aPackageIsJudgedAsThePanelWillWearIt();
+    void studioLoadsAThemeIntoItsDraft();
+    void overviewNamesTheDecorationThePanelWears();
+    void aFreePanelHasNoDisplaySetting();
     void studioColoursThatShowOnTheLaserGate();
     void studioPagePictures();
     void settingsAudit();
@@ -10198,6 +10206,49 @@ void PanelWindowCapabilityTest::aWindowNamedAfterItAppearedIsShown()
                 .contains(QStringLiteral("window.windowClassChanged.connect(")));
 }
 
+// KWin's script says of each window whether it shows on the virtual desktop in
+// use, on the window's own screen: KWin can switch the desktops of each screen
+// by themselves.
+void PanelWindowCapabilityTest::windowsAreTakenOnTheirOwnScreensDesktop()
+{
+    QJSEngine engine;
+    const QJSValue played = engine.evaluate(QStringLiteral(R"JS(
+var told = {};
+function print() {}
+function callDBus() { if (arguments.length > 6) told[arguments[8]] = JSON.parse(arguments[11]).onCurrentDesktop; }
+var signal = function() { const all = []; return { connect: function(call) { all.push(call); }, tell: function() { all.forEach(function(call) { call(); }); } }; };
+var screens = [{ name: "DP-1" }, { name: "DP-2" }], desktops = [{ id: "A" }, { id: "B" }];
+var makeWindow = function(caption, output, desktop) {
+    const window = { internalId: caption, caption: caption, output: output, desktops: desktop ? [desktop] : [] };
+    ["active", "minimized", "desktopFileName", "caption"].forEach(function(name) { window[name + "Changed"] = signal(); });
+    return window;
+};
+var all = [makeWindow("left A", screens[0], desktops[0]), makeWindow("left B", screens[0], desktops[1]),
+             makeWindow("right A", screens[1], desktops[0]), makeWindow("right B", screens[1], desktops[1]),
+             makeWindow("left, on all", screens[0], null)];
+var shown = [desktops[0], desktops[0]], active = 0;
+var workspace = { screens: screens, windowList: function() { return all; }, windowRemoved: signal(), windowAdded: signal(),
+                    currentDesktopChanged: signal(), currentActivityChanged: signal(),
+                    currentDesktopForScreen: function(screen) { return shown[screens.indexOf(screen)]; },
+                    get currentDesktop() { return shown[active]; } };
+function seen() { return all.filter(function(window) { return told[window.caption]; }).map(function(window) { return window.caption; }).join("; "); }
+)JS"));
+    QVERIFY2(!played.isError(), qPrintable(played.toString()));
+    const QJSValue script = engine.evaluate(sourceText(QStringLiteral("kwin-script/contents/code/main.js")));
+    QVERIFY2(!script.isError(), qPrintable(script.toString()));
+    const auto seen = [&engine] { return engine.evaluate(QStringLiteral("seen()")).toString(); };
+    QCOMPARE(seen(), QStringLiteral("left A; right A; left, on all"));
+    // The second screen switched to the other desktop, and in use.
+    engine.evaluate(QStringLiteral("shown[1] = desktops[1]; active = 1; workspace.currentDesktopChanged.tell();"));
+    QCOMPARE(seen(), QStringLiteral("left A; right B; left, on all"));
+    // The first one in use again, which switches nothing.
+    engine.evaluate(QStringLiteral("active = 0; workspace.currentDesktopChanged.tell();"));
+    QCOMPARE(seen(), QStringLiteral("left A; right B; left, on all"));
+    // A KWin that knows one desktop for all screens.
+    engine.evaluate(QStringLiteral("delete workspace.currentDesktopForScreen; workspace.currentDesktopChanged.tell();"));
+    QCOMPARE(seen(), QStringLiteral("left A; right A; left, on all"));
+}
+
 // A window's icon is looked up once and kept, also "none"; once the installed
 // applications change it is looked up again.
 void PanelWindowCapabilityTest::windowIconsFollowTheInstalledApplications()
@@ -16827,6 +16878,220 @@ void PanelWindowCapabilityTest::studioArtworkButtonsNeedArtwork()
     QCOMPARE(offered(), (QStringList{"import-theme", "clear-theme"}));
 }
 
+// A panel that closes by splitting its skin in two takes a look that cannot
+// split: it closes along its length then, or stands open. Asked for together
+// with that look, the split is refused.
+void PanelWindowCapabilityTest::aLookWithoutThePanelsWayToCloseIsTaken()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    const auto apply = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values);
+    };
+    const QVariantMap splitting{{"completeThemeId", "sci-fi-chassis-dark"}, {"rendererTier", "skinned2d"},
+        {"presentationMode", "collapsed"}, {"collapseMechanism", "split"}, {"collapseAxis", "horizontal"}};
+    const auto ways = [&] {
+        return registry->panelValue(panel, "presentationMode").toString() + ' '
+            + registry->panelValue(panel, "collapseMechanism").toString();
+    };
+    const QVariantMap plain{{"completeThemeId", ""}, {"panelThemeId", ""}, {"rendererTier", "procedural2d"}};
+    QVERIFY(apply(splitting).value("success").toBool());
+    // By itself, and in Panel Studio's whole draft.
+    for (const bool whole : {false, true})
+    {
+        QVERIFY(apply(splitting).value("success").toBool());
+        QCOMPARE(ways(), QStringLiteral("collapsed split"));
+        QVariantMap values = plain;
+        if (whole)
+            for (const char *key : {"presentationMode", "collapseMechanism", "collapseAxis"})
+                values.insert(key, registry->panelValue(panel, key));
+        const QVariantMap done = apply(values);
+        QVERIFY2(done.value("success").toBool(), qPrintable(done.value("errorMessage").toString()));
+        QCOMPARE(ways(), QStringLiteral("collapsed collapse-horizontal"));
+    }
+    QVariantMap both = plain;
+    both.insert("collapseMechanism", "split");
+    const QVariantMap refused = apply(both);
+    QVERIFY(!refused.value("success").toBool());
+    QCOMPARE(refused.value("errorMessage").toString(), QStringLiteral("presentation-mechanism-unavailable"));
+}
+
+// The theme cards on Appearance do the same: a theme without the panel's way
+// of closing is offered, and loaded with another way it has.
+void PanelWindowCapabilityTest::aThemeIsLoadedWithAnotherWayToClose_data()
+{
+    QTest::addColumn<QVariantMap>("closing");
+    QTest::addColumn<QString>("theme");
+    QTest::addColumn<QString>("way");
+    const QVariantMap skin{{"completeThemeId", "sci-fi-chassis-dark"}, {"rendererTier", "skinned2d"},
+                           {"presentationMode", "collapsed"}, {"collapseMechanism", "split"}, {"collapseAxis", "horizontal"}};
+    const QVariantMap across{{"appearance", "neon"}, {"presentationMode", "collapsed"},
+                             {"collapseMechanism", "collapse-vertical"}, {"collapseAxis", "vertical"}};
+    for (const char *theme : {"obsidian-glass", "neon-segments", "metallic-shelf", "minimal-underline"})
+    {
+        QTest::addRow("%s for one that splits", theme) << skin << QString::fromLatin1(theme) << QStringLiteral("open open");
+        QTest::addRow("%s for one that closes across", theme) << across << QString::fromLatin1(theme) << QStringLiteral("open open");
+    }
+    for (const char *theme : {"energy-frame-cyan", "sci-fi-chassis-red"})
+    {
+        QTest::addRow("%s for one that splits", theme) << skin << QString::fromLatin1(theme) << QStringLiteral("collapsed split");
+        QTest::addRow("%s for one that closes across", theme) << across << QString::fromLatin1(theme)
+                                                             << QStringLiteral("collapsed collapse-horizontal");
+    }
+}
+
+void PanelWindowCapabilityTest::aThemeIsLoadedWithAnotherWayToClose()
+{
+    QFETCH(QVariantMap, closing); QFETCH(QString, theme); QFETCH(QString, way);
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    const auto apply = [&](const QVariantMap &values) {
+        const QVariantMap done = backend.applyPanelSettingsTransaction(
+            panel, registry->panelDefinition(panel)->settingsRevision, values);
+        return done.value("success").toBool() ? QString{} : done.value("errorMessage").toString() + '.';
+    };
+    QCOMPARE(apply(closing), QString{});
+    QVariantMap card;
+    for (const QVariant &definition : backend.resolvedThemeDefinitions(panel))
+        if (definition.toMap().value("id").toString() == theme) card = definition.toMap();
+    QVERIFY2(card.value("available").toBool(), "the card is offered");
+    const QVariantMap candidate = backend.panelThemeCandidate(panel, theme);
+    QVERIFY2(candidate.value("success").toBool(), qPrintable(candidate.value("errorCode").toString()));
+    QCOMPARE(apply(candidate.value("values").toMap()), QString{});
+    QCOMPARE(registry->panelValue(panel, "completeThemeId").toString(), theme);
+    QCOMPARE(registry->panelValue(panel, "presentationMode").toString() + ' '
+                 + registry->panelValue(panel, "collapseMechanism").toString(), way);
+}
+
+// A decoration package is judged as the panel will wear it: drawn by its own
+// renderer, not by that of the look it replaces, and closing another way where
+// it lacks the panel's.
+void PanelWindowCapabilityTest::aPackageIsJudgedAsThePanelWillWearIt()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    const QUrl package = QUrl::fromLocalFile(QFINDTESTDATA("fixtures/theme-v2/valid-procedural.json"));
+    const QVariantMap skin{{"completeThemeId", "sci-fi-chassis-dark"}, {"rendererTier", "skinned2d"}};
+    QVariantMap splitting = skin;
+    splitting.insert({{"presentationMode", "collapsed"}, {"collapseMechanism", "split"}, {"collapseAxis", "horizontal"}});
+    for (const QVariantMap &worn : {skin, splitting})
+    {
+        QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, worn)
+                    .value("success").toBool());
+        QVERIFY2(registry->importTheme(panel, package), qPrintable(registry->panelValue(panel, "themeStatus").toString()));
+        QCOMPARE(registry->panelValue(panel, "rendererTier").toString(), QString{});
+        QVERIFY(registry->panelValue(panel, "collapseMechanism").toString() != QStringLiteral("split"));
+        QVERIFY(registry->clearTheme(panel));
+    }
+}
+
+// Load puts a theme into Panel Studio's draft as the draft stands: a panel
+// set to stand open there, though it still closes on the desktop, stays open.
+void PanelWindowCapabilityTest::studioLoadsAThemeIntoItsDraft()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(backend.applyPanelSettingsTransaction("bottom", registry->panelDefinition("bottom")->settingsRevision,
+        {{"appearance", "neon"}, {"presentationMode", "collapsed"}, {"collapseMechanism", "collapse-vertical"},
+         {"collapseAxis", "vertical"}}).value("success").toBool());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> studio(component.createWithInitialProperties({{"selectedPanelId", "bottom"}}));
+    QVERIFY(studio);
+    const auto drafted = [&](const char *key) {
+        QVariant value;
+        QMetaObject::invokeMethod(studio.get(), "panelValue", Q_RETURN_ARG(QVariant, value),
+                                  Q_ARG(QVariant, QString::fromLatin1(key)), Q_ARG(QVariant, QVariant{}));
+        return value.toString();
+    };
+    QCOMPARE(drafted("collapseMechanism"), QStringLiteral("collapse-vertical"));
+    QVERIFY(QMetaObject::invokeMethod(studio.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "presentationMode"}, {"scope", "panel"}})), Q_ARG(QVariant, "open")));
+    QCOMPARE(drafted("presentationMode"), QStringLiteral("open"));
+    // Energy Frame closes along its length: only a panel that closes takes that.
+    QVERIFY(QMetaObject::invokeMethod(studio.get(), "performStudioAction", Q_ARG(QVariant, "load-built-in-theme"),
+        Q_ARG(QVariant, (QVariantMap{{"themeId", "energy-frame-cyan"}}))));
+    QCOMPARE(studio->property("studioError").toString(), QString{});
+    QCOMPARE(drafted("completeThemeId"), QStringLiteral("energy-frame-cyan"));
+    QCOMPARE(drafted("presentationMode"), QStringLiteral("open"));
+}
+
+// Overview tells what the panel wears: a decoration is named there in the
+// panelpaper's place, and no colour with it, which it is not drawn in.
+void PanelWindowCapabilityTest::overviewNamesTheDecorationThePanelWears()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto told = [&](const QVariantMap &values) {
+        QStringList rows;
+        if (!backend.applyPanelSettingsTransaction("bottom", registry->panelDefinition("bottom")->settingsRevision, values)
+                 .value("success").toBool())
+            return QStringList{QStringLiteral("refused")};
+        const std::unique_ptr<QObject> studio(component.createWithInitialProperties({{"selectedPanelId", "bottom"}}));
+        QVariant answer;
+        QMetaObject::invokeMethod(studio.get(), "overviewPanelRows", Q_RETURN_ARG(QVariant, answer));
+        for (const QVariant &row : answer.metaType() == QMetaType::fromType<QJSValue>()
+                 ? answer.value<QJSValue>().toVariant().toList() : answer.toList())
+            if (const QString label = row.toMap().value("label").toString();
+                label == QStringLiteral("Panelpaper") || label == QStringLiteral("Decoration") || label == QStringLiteral("Color"))
+                rows << label + ": " + row.toMap().value("value").toString();
+        return rows;
+    };
+    QCOMPARE(told({{"appearance", "metallic"}, {"color", "#ff0000"}}),
+             (QStringList{QStringLiteral("Panelpaper: Metallic"), QStringLiteral("Color: #ff0000")}));
+    QCOMPARE(told({{"panelDecoration", "castle-battlement"}}), QStringList{QStringLiteral("Decoration: Castle Battlement")});
+    QCOMPARE(told({{"panelDecoration", ""}}),
+             (QStringList{QStringLiteral("Panelpaper: Metallic"), QStringLiteral("Color: #ff0000")}));
+}
+
+// On two screens: Display moves an edge panel and a bar. A free panel goes to
+// another screen by being dragged there, and says nothing else.
+void PanelWindowCapabilityTest::aFreePanelHasNoDisplaySetting()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TWO_SCREENS_TEST"))
+    {
+        QSKIP("needs two offscreen screens: run as two-screens-test");
+    }
+    QCOMPARE(QGuiApplication::screens().size(), 2);
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const auto offered = [&](const QString &panel) {
+        const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(panel, QStringLiteral("studio"))
+            .value(QStringLiteral("panelFields")).toList(), QStringLiteral("screen"));
+        return !field.isEmpty() && !field.value(QStringLiteral("inactive")).toBool();
+    };
+    QVERIFY(offered(QStringLiteral("bottom")));
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(offered(bar));
+    QVERIFY(!offered(registry->addFreePanel()));
+}
+
 // Decoration package > Import takes a picture too: the panel wears it as its
 // panelpaper, the one way a panel draws a picture of the user's own, in place
 // of the decoration it wore. A package's file is imported as one, on Apply.
@@ -16883,6 +17148,31 @@ void PanelWindowCapabilityTest::studioImportsAPictureAsPanelpaper()
     QCOMPARE(backend.panelRendererConfiguration(packaged).value("effectiveRendererTier").toString(),
              QStringLiteral("procedural2d"));
     QCOMPARE(backend.panelRendererConfiguration(packaged).value("appearance").toString(), QStringLiteral("picture"));
+
+    // A panel in 3D without a decoration wears it in 3D; its decoration goes
+    // by itself, so one that wore it stays in 3D too.
+    const QString solid = registry->addFreePanel();
+    QVERIFY(backend.applyPanelSettingsTransaction(solid, registry->panelDefinition(solid)->settingsRevision,
+        {{"layout", "ring"}, {"rendererTier", "true3d"}, {"panelDecoration", "castle-battlement"}}).value("success").toBool());
+    QCOMPARE(registry->panelValue(solid, "rendererTier").toString(), QStringLiteral("true3d"));
+    studio.reset(component.createWithInitialProperties({{"selectedPanelId", solid}}));
+    QVERIFY(studio && import(studio.get(), picture) && QMetaObject::invokeMethod(studio.get(), "applyChanges"));
+    QCOMPARE(studio->property("studioError").toString(), QString{});
+    QCOMPARE(registry->panelValue(solid, "rendererTier").toString(), QStringLiteral("true3d"));
+    QCOMPARE(registry->panelValue(solid, "panelDecoration").toString(), QString{});
+    QCOMPARE(registry->panelValue(solid, "scene3DMaterial").toString(), QStringLiteral("picture"));
+
+    // An edge panel that closes by splitting its skin in two.
+    const QString edge = QStringLiteral("bottom");
+    QVERIFY(backend.applyPanelSettingsTransaction(edge, registry->panelDefinition(edge)->settingsRevision,
+        {{"completeThemeId", "sci-fi-chassis-dark"}, {"rendererTier", "skinned2d"}, {"presentationMode", "collapsed"},
+         {"collapseMechanism", "split"}, {"collapseAxis", "horizontal"}}).value("success").toBool());
+    studio.reset(component.createWithInitialProperties({{"selectedPanelId", edge}}));
+    QVERIFY(studio && import(studio.get(), picture) && QMetaObject::invokeMethod(studio.get(), "applyChanges"));
+    QCOMPARE(studio->property("studioError").toString(), QString{});
+    QCOMPARE(registry->panelValue(edge, "appearance").toString(), QStringLiteral("picture"));
+    QCOMPARE(registry->panelValue(edge, "presentationMode").toString(), QStringLiteral("collapsed"));
+    QCOMPARE(registry->panelValue(edge, "collapseMechanism").toString(), QStringLiteral("collapse-horizontal"));
 
     // A row drawn as separate strips has no surface to show it on: the panel
     // stays as it is and the reason is said. So does one given no picture.

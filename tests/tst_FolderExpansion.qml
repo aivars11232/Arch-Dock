@@ -1710,7 +1710,7 @@ TestCase {
             const a = -Math.PI / 3 + 2 * Math.PI / 3 * k / 90
             samples.push({ x: 300 + 214 * Math.cos(a), y: 428 + 214 * Math.sin(a), scale: 1 })
         }
-        const levels = { level: function(group) { return group === "lights" ? 0.6 : 1 } }
+        const levels = createTemporaryObject(lightsComponent, testCase)
         const host = createTemporaryObject(trackHostComponent, testCase, {
             folderItem: icon, iconSize: 48, reducedMotion: true, appearance: "neon",
             trackSamples: function() { return samples },
@@ -1718,8 +1718,10 @@ TestCase {
             pedestalSettings: { pedestalShape: "disc", pedestalMaterial: "panel", pedestalTexture: "material" },
             panelDecoration: "collective-hull", decorationLevels: levels, standsInPanelLook: true
         })
+        compare(levels.followers, 0, "a closed folder keeps no light of the panel running")
         verify(host.openFolder())
         tryCompare(host, "visible", true)
+        compare(levels.followers, 1)
         const piece = findChild(host.mainItem, "folder-stand-piece")
         verify(piece !== null)
         tryVerify(function() { return piece.ready }, 30000, "the folder's stands' piece is lit")
@@ -1737,8 +1739,19 @@ TestCase {
         host.decorationLevels = null
         tryVerify(function() { return !layer.wearsPiece })
         compare(layer.look, "neon", "the panel's look, not a default glass")
+        host.decorationLevels = levels
+        compare(levels.followers, 1)
         host.mainItem.dismissRequested()
         tryCompare(host, "visible", false)
+        compare(levels.followers, 0, "closed again")
+    }
+    // A panel's decoration: how bright its lights are, and how many follow.
+    Component {
+        id: lightsComponent
+        QtObject {
+            property int followers: 0
+            function level(group) { return group === "lights" ? 0.6 : 1 }
+        }
     }
     function test_trackHostWindowHoldsTheOpeningMotion() {
         const window = createTemporaryObject(anchorComponent, null)
@@ -2872,6 +2885,63 @@ TestCase {
                 verify(!LayoutEngine.rectTouchesKeepOut({ x: child.x + 2, y: child.y + 2, width: 44, height: 44 },
                                                         { hull: opened.hull, rects: [] }, 0), "over no platform: " + JSON.stringify(child))
         }
+    }
+
+    // Beside a large 3D panel in a corner a flat grid opens where no icon is
+    // under it, not across the panel over its icons.
+    function test_aGridKeepsOffALargePanelsIcons_data() {
+        const rows = []
+        for (const radius of [270, 300, 350])
+            for (const cell of [[52, 52], [128, 72]])
+                for (const clicked of [0, 1, 9])
+                    rows.push({ tag: [radius, cell.join(" x "), clicked].join(", "), radius: radius, cell: cell, clicked: clicked })
+        return rows
+    }
+    function test_aGridKeepsOffALargePanelsIcons(data) {
+        const at = function(turn, radius) {
+            return { x: data.radius + 44 + radius * Math.cos(turn), y: data.radius + 44 + radius * Math.sin(turn) }
+        }
+        const turns = [], rim = [], size = 52
+        for (let index = 0; index < 10; ++index) turns.push(-Math.PI / 2 + index * Math.PI / 5)
+        for (let index = 0; index < 36; ++index) rim.push(at(index * Math.PI / 18, data.radius + 30))
+        const icons = turns.map(turn => at(turn, data.radius))
+            .map(icon => ({ x: icon.x - size / 2, y: icon.y - size / 2, width: size, height: size }))
+        const turn = turns[data.clicked]
+        const shape = LayoutEngine.folderShape("grid", { folder: at(turn, data.radius + 30), fromEdge: true,
+            outward: { x: Math.cos(turn), y: Math.sin(turn) }, iconSize: size, cellWidth: data.cell[0], cellHeight: data.cell[1],
+            gap: 6, count: 12, screen: { x: 0, y: 0, width: 1920, height: 1080 }, screenMargin: 8, obstacles: [],
+            obstacleSize: size, keepOut: { hull: rim, rects: icons } })
+        verify(shape.overflow < 0.5, "on the screen")
+        verify(shape.samples.length >= 2)
+        for (const child of shape.samples)
+            for (const icon of icons)
+                verify(Math.abs(child.x - icon.x - size / 2) > size - 2 || child.y + data.cell[1] - size / 2 < icon.y + 1
+                       || child.y - size / 2 > icon.y + size - 1, "over no icon: " + JSON.stringify([child, icon]))
+    }
+
+    // Beside the screen's edge a ring or strip turns until it fits. A way that
+    // leaves the screen is given up there, not walked to its end: opening a
+    // folder there took a third of a second and more.
+    function test_waysOffTheScreenAreGivenUpAtOnce_data() {
+        const rows = []
+        for (const kind of ["ring", "mobius"])
+            for (const down of [60, 200])
+                rows.push({ tag: kind + " " + down + " px from the top", kind: kind, down: down })
+        return rows
+    }
+    function test_waysOffTheScreenAreGivenUpAtOnce(data) {
+        const icons = [], tried = []
+        for (let index = 0; index < 10; ++index) icons.push({ x: 700 + index * 68, y: data.down })
+        const shape = LayoutEngine.folderShape(data.kind, { folder: icons[4], fromEdge: true, outward: { x: 0, y: -1 },
+            iconSize: 52, cellWidth: 128, cellHeight: 84, standFoot: 26, bodyWidth: 52, nameHeight: 32, gap: 6, count: 12,
+            ringSize: "small", screen: { x: 0, y: 0, width: 1920, height: 1080 }, screenMargin: 8, obstacles: icons, obstacleSize: 52,
+            keepOut: { hull: [], rects: icons.map(icon => ({ x: icon.x - 26, y: icon.y - 26, width: 52, height: 52 })) },
+            standsOnPath: data.kind === "ring", tried: way => tried.push(way) })
+        verify(shape.overflow < 0.5)
+        verify(tried.length > 30, "many ways are tried: " + tried.length)
+        const walked = tried.filter(way => !way.hidden && way.bounds
+            && (way.bounds.y < -way.bounds.height / 2 || way.bounds.x < -way.bounds.width / 2 || way.bounds.x > 1920 - way.bounds.width / 2))
+        compare(walked.length, 0, "ways walked on past the screen's edge")
     }
 
     // As the dock widget opens it: on a flat round panel a ring or Mobius

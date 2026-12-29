@@ -743,6 +743,22 @@ TestCase {
         browser.presets = renamed.filter(function(card) { return card.id !== "p30" })
         compare(list.count, 39)
         compare(top(), 30, "the one after it in its place")
+        // Also where the upper edge stands in the gap between two cards, or
+        // on the heading over the first of a group.
+        for (const [card, over] of [[30, 5], [20, 5], [20, 25]]) {
+            list.positionViewAtIndex(card, ListView.Beginning)
+            wait(50)
+            list.contentY = list.itemAtIndex(card).y - over
+            compare(list.indexAt(1, list.contentY), -1, "between the cards")
+            const height = list.itemAtIndex(card).y - list.contentY
+            const again = browser.presets.slice()
+            again[2] = panelCard("p2", { builtIn: true, name: "Name " + card + "," + over })
+            browser.presets = again
+            wait(50)
+            verify(list.itemAtIndex(card) !== null, "the page stays at card " + card)
+            fuzzyCompare(list.itemAtIndex(card).y - list.contentY, height, 1)
+        }
+        list.positionViewAtIndex(30, ListView.Beginning)
         browser.presets = browser.presets.slice(0, 25)
         verify(top() > 15 && list.contentY > 0, "the end of a shorter list")
         browser.scope = "user"

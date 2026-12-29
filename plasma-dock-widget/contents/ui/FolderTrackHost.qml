@@ -844,7 +844,8 @@ PlasmaCore.Dialog {
             kind: standLayout.kind === "none" ? "column" : standLayout.kind
             standUnit: standLayout.unit
             pictureScale: Screen.devicePixelRatio
-            levels: root.decorationLevels
+            // (Only while it shows: closed, it keeps no light of the panel running.)
+            levels: root.visible ? root.decorationLevels : null
         }
         // The path where the window really is: Plasma may keep the window
         // inside the screen, and the contents still stand where they belong.

@@ -3644,7 +3644,8 @@ private slots:
                 property real scaleAll: 1
                 property real scaleX: 1
                 property real scaleY: 1
-                panelDefinition: ({rendererTier: "true3d", layout: "ring", layoutRadius: 120,
+                property real angle: 0
+                panelDefinition: ({rendererTier: "true3d", layout: "ring", layoutRadius: 120, layoutAngle: angle,
                                    scene3DQuality: "low", iconSize: 40, spacing: 8, layoutPadding: 10,
                                    scene3DTransitions: false, scene3DMaterial: "neon", scene3DTexture: "neon",
                                    scene3DCameraPitch: pitch, scene3DRoll: roll, scene3DScale: scaleAll,
@@ -3776,6 +3777,54 @@ private slots:
         QVERIFY2(flat.height() < restingSpread.height() * 0.65,
                  qPrintable(QStringLiteral("%1 tall, %2 before").arg(flat.height()).arg(restingSpread.height())));
         scene->setProperty("scaleY", 1.0);
+
+        // A folder opens from the platform's edge beside its icon, however the
+        // platform is stretched: seen from straight above, each edge place is
+        // where stretching and turning the unstretched one puts it. (The
+        // platform is a mesh of so many corners: near enough.)
+        const auto edges = [&] {
+            QList<QPointF> starts;
+            QPointF middle;
+            for (int index = 0; index < 6; ++index) {
+                QVariant ray;
+                QMetaObject::invokeMethod(renderer, "folderOutwardRay", Q_RETURN_ARG(QVariant, ray),
+                                          Q_ARG(QVariant, index), Q_ARG(QVariant, 0));
+                const QVariantMap start = plainValue(ray).toMap().value("start").toMap();
+                starts << QPointF(start.value("x").toDouble(), start.value("y").toDouble());
+                middle += starts.last() / 6;
+            }
+            for (QPointF &start : starts) start -= middle;
+            return starts;
+        };
+        const auto far = [](const QPointF &point) { return std::hypot(point.x(), point.y()); };
+        scene->setProperty("pitch", 0.0);
+        QTRY_COMPARE(renderer->property("targetPitch").toDouble(), 0.0);
+        settle(QStringLiteral("edge"));
+        const QList<QPointF> round = edges();
+        const double reach = far(round.first());
+        QVERIFY(reach > 50);
+        for (const QPointF &place : round)
+            QVERIFY2(qAbs(far(place) - reach) < reach * 0.06, qPrintable(QStringLiteral("%1, not %2").arg(far(place)).arg(reach)));
+        for (const auto &[across, up, angle] : {std::tuple{0.5, 1.0, 0.0}, {1.0, 0.5, 0.0}, {0.5, 1.0, 90.0}, {0.5, 1.5, 40.0}}) {
+            scene->setProperty("scaleX", across);
+            scene->setProperty("scaleY", up);
+            scene->setProperty("angle", angle);
+            QTRY_COMPARE(renderer->property("shownScaleX").toDouble(), across);
+            QTRY_COMPARE(renderer->property("shownScaleY").toDouble(), up);
+            settle(QStringLiteral("edge-%1-%2-%3").arg(across).arg(up).arg(angle));
+            const QList<QPointF> now = edges();
+            for (int index = 0; index < 6; ++index) {
+                const QPointF wanted = QTransform().rotate(angle).map(QPointF(round[index].x() * across, round[index].y() * up));
+                QVERIFY2(far(now[index] - wanted) < reach * 0.08,
+                         qPrintable(QStringLiteral("scaled %1 x %2, turned %3: icon %4's edge at %5,%6, not %7,%8")
+                                        .arg(across).arg(up).arg(angle).arg(index).arg(now[index].x()).arg(now[index].y())
+                                        .arg(wanted.x()).arg(wanted.y())));
+            }
+        }
+        scene->setProperty("scaleX", 1.0);
+        scene->setProperty("scaleY", 1.0);
+        scene->setProperty("angle", 0.0);
+        scene->setProperty("pitch", 25.0);
 
         // All ways, three times: past the box, the view grown round it.
         scene->setProperty("scaleAll", 3.0);
@@ -4296,6 +4345,12 @@ private slots:
             {QStringLiteral("pedestalMaterial"), QStringLiteral("neon")}, {QStringLiteral("pedestalTexture"), QStringLiteral("none")}};
         scene->look(glowing);
         QTRY_VERIFY(runs(renderer, "materialPulse") > 0.05);
+        // With all animations off it rests as after a start, not at the
+        // moment it was stopped at.
+        scene->object->setProperty("still", true);
+        QTRY_COMPARE(renderer->property("materialPulse").toDouble(), 0.0);
+        scene->object->setProperty("still", false);
+        QTRY_VERIFY(runs(renderer, "materialPulse") > 0.05);
         scene->object->setProperty("count", 0);
         QTRY_VERIFY(!renderer->property("entriesSeen").toBool());
         QCOMPARE(runs(renderer, "materialPulse"), 0.0);
@@ -4499,7 +4554,7 @@ private slots:
                     const item = piece.createObject(root)
                     const asked = taker.take(item, Qt.size(64, 64), function(result) {
                         ++root.answers
-                        if (Math.abs(taker.lightness(result.image, Qt.rect(8, 8, 48, 48)) - 0.2126) < 0.01) ++root.pictures
+                        if (Math.abs(taker.lightness(result.image, Qt.rect(0.125, 0.125, 0.75, 0.75)) - 0.2126) < 0.01) ++root.pictures
                         if (!goes) item.destroy()
                     })
                     if (goes) item.destroy()
@@ -4556,29 +4611,40 @@ private slots:
         component.setData("import ArchDock.Decorations 1.0\nItemPicture { }", QUrl());
         const std::unique_ptr<QObject> taker(component.create());
         QVERIFY2(taker != nullptr, qPrintable(component.errorString()));
-        const auto tones = [&](const QVariantList &areas) {
+        // The areas in parts of the picture: whatever screen it was taken on,
+        // the same part of it is meant.
+        const auto part = [](const QRectF &area) {
+            return QRectF(area.x() / 100, area.y() / 40, area.width() / 100, area.height() / 40);
+        };
+        const auto tones = [&](QVariantList areas) {
+            for (QVariant &area : areas) area = part(area.toRectF());
             QVariantMap told;
             QMetaObject::invokeMethod(taker.get(), "tones", Q_RETURN_ARG(QVariantMap, told), Q_ARG(QImage, picture), Q_ARG(QVariantList, areas));
             return told;
         };
         const auto lightness = [&](const QRectF &area) {
             qreal told = 0;
-            QMetaObject::invokeMethod(taker.get(), "lightness", Q_RETURN_ARG(qreal, told), Q_ARG(QImage, picture), Q_ARG(QRectF, area));
+            QMetaObject::invokeMethod(taker.get(), "lightness", Q_RETURN_ARG(qreal, told), Q_ARG(QImage, picture), Q_ARG(QRectF, part(area)));
             return told;
         };
         const auto near = [](const QVariant &value, double wanted) { return std::abs(value.toDouble() - wanted) < 0.03; };
-        const QVariantMap dark = tones({QRectF(4, 4, 40, 30)});
-        QVERIFY(near(dark.value("mean"), 0) && near(dark.value("high"), 0));
-        const QVariantMap both = tones({QRectF(4, 4, 40, 30), QRectF(52, 4, 26, 30)});
-        QVERIFY2(near(both.value("mean"), 0.5) && near(both.value("low"), 0) && near(both.value("high"), 1),
-                 qPrintable(both.value("mean").toString()));
-        QVERIFY(near(both.value("colour").value<QColor>().redF(), 0.5));
-        // What shows next to nothing says nothing, nor does a part outside.
-        QVERIFY(tones({QRectF(84, 4, 14, 30)}).isEmpty());
-        QVERIFY(tones({QRectF(200, 4, 14, 30)}).isEmpty());
-        QVERIFY(tones({}).isEmpty());
-        QCOMPARE(lightness(QRectF(84, 4, 14, 30)), -1.0);
-        QVERIFY(near(lightness(QRectF(52, 4, 26, 30)), 1));
+        // As taken at 100 %, and at 200 %, where it has twice as many pixels.
+        for (const bool larger : {false, true})
+        {
+            if (larger) picture = picture.scaled(200, 80);
+            const QVariantMap dark = tones({QRectF(4, 4, 40, 30)});
+            QVERIFY(near(dark.value("mean"), 0) && near(dark.value("high"), 0));
+            const QVariantMap both = tones({QRectF(4, 4, 40, 30), QRectF(52, 4, 26, 30)});
+            QVERIFY2(near(both.value("mean"), 0.5) && near(both.value("low"), 0) && near(both.value("high"), 1),
+                     qPrintable(both.value("mean").toString()));
+            QVERIFY(near(both.value("colour").value<QColor>().redF(), 0.5));
+            // What shows next to nothing says nothing, nor does a part outside.
+            QVERIFY(tones({QRectF(84, 4, 14, 30)}).isEmpty());
+            QVERIFY(tones({QRectF(200, 4, 14, 30)}).isEmpty());
+            QVERIFY(tones({}).isEmpty());
+            QCOMPARE(lightness(QRectF(84, 4, 14, 30)), -1.0);
+            QVERIFY(near(lightness(QRectF(52, 4, 26, 30)), 1));
+        }
     }
 
     // On a light desktop a holographic panel, decorated or plain, and

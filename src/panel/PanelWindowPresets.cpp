@@ -326,12 +326,15 @@ QVariantMap PanelWindow::updateSceneEditDraft(const QString &panelId, const QVar
     return m_presetAudition->updateDraft(merged);
 }
 
-// A built-in theme's values for a panel, without the values of fields that do
-// not act on the panel the theme would make: a theme cannot set what that
-// panel does not have, such as an edge panel's layout.
-QVariantMap PanelWindow::themeCandidateFor(const ArchDock::PanelDefinition &candidate,
-                                           const QString &themeId) const
+// A built-in theme's values for a panel with these changes, without the
+// values of fields that do not act on the panel the theme would make: a theme
+// cannot set what that panel does not have, such as an edge panel's layout.
+// The way it closes under a theme that lacks its own is said all the same.
+QVariantMap PanelWindow::themeCandidateFor(const ArchDock::PanelDefinition &panel, const QString &themeId,
+                                           const QVariantMap &draftValues) const
 {
+    const auto drafted = capabilityCandidateDefinitionOn(panel, draftValues);
+    const ArchDock::PanelDefinition &candidate = drafted ? *drafted : panel;
     const auto prepared = m_panelRegistry.themeCandidateForDefinition(candidate, themeId, QStringLiteral("complete"));
     auto values = prepared.value(QStringLiteral("values")).toMap();
     if (prepared.value(QStringLiteral("success")).toBool())
@@ -344,6 +347,8 @@ QVariantMap PanelWindow::themeCandidateFor(const ArchDock::PanelDefinition &cand
             for (const auto &field : panelSettingsEditorFields(*themed,
                      m_panelRegistry.resolvePanelCapabilities(*themed), QStringLiteral("studio")))
                 available.insert(field.toMap().value(QStringLiteral("key")).toString());
+        const QStringList ways{QStringLiteral("presentationMode"), QStringLiteral("collapseMechanism"),
+                               QStringLiteral("collapseAxis")};
         for (auto it = values.begin(); it != values.end();)
         {
             const auto *field = ArchDock::PanelSettingsSchema::panelDescriptor(it.key());
@@ -352,7 +357,8 @@ QVariantMap PanelWindow::themeCandidateFor(const ArchDock::PanelDefinition &cand
             const bool restoresSaved = values.contains(QStringLiteral("previousFlatLook"))
                 && values.value(QStringLiteral("previousFlatLook")).toMap().isEmpty()
                 && remembered.contains(it.key()) && remembered.value(it.key()) == it.value();
-            if (field && field->editor.isPresented() && !available.contains(it.key()) && !restoresSaved)
+            const bool closing = ways.contains(it.key());
+            if (field && field->editor.isPresented() && !available.contains(it.key()) && !restoresSaved && !closing)
                 it = values.erase(it);
             else ++it;
         }
@@ -368,14 +374,15 @@ QVariantMap PanelWindow::themeCandidateFor(const ArchDock::PanelDefinition &cand
             {QStringLiteral("values"), values}, {QStringLiteral("themeValues"), themeValues}};
 }
 
-QVariantMap PanelWindow::panelThemeCandidate(const QString &panelId, const QString &themeId) const
+QVariantMap PanelWindow::panelThemeCandidate(const QString &panelId, const QString &themeId,
+                                             const QVariantMap &draftValues) const
 {
     const auto definition = m_panelRegistry.panelDefinition(panelId);
     if (!definition)
         return {{QStringLiteral("success"), false}, {QStringLiteral("errorCode"), QStringLiteral("panel-not-found")},
                 {QStringLiteral("errorMessage"), QStringLiteral("the panel does not exist")},
                 {QStringLiteral("values"), QVariantMap{}}};
-    return themeCandidateFor(*definition, themeId);
+    return themeCandidateFor(*definition, themeId, draftValues);
 }
 
 QVariantMap PanelWindow::presetEditorProjection(const ArchDock::PanelDefinition &candidate) const

@@ -2011,7 +2011,8 @@ if(BUILD_TESTING)
     COMMAND panel-window-capability-test removedPanelsComeBackToTheirOwnScreen
       editsKeepAPanelsOwnScreen
       windowsAreFoundOnTheScreenTheyNameNotItsOldNumber
-      aTrialEndsWhenItsScreenGetsAnotherNumber)
+      aTrialEndsWhenItsScreenGetsAnotherNumber
+      aFreePanelHasNoDisplaySetting)
   set_tests_properties(two-screens-test PROPERTIES ENVIRONMENT
     "ARCHDOCK_TWO_SCREENS_TEST=1;QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-two-screens.json;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-cache")
   # A panel in Plasma that shows on another screen than its own: the same

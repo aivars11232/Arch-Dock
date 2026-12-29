@@ -35,10 +35,12 @@ public:
     Q_INVOKABLE bool save(const QImage &picture, const QRectF &area, int side, const QString &path) const;
 
     // How light the part `area` of a picture is, from 0 to 1, as the eye
-    // sees it; -1 where it shows next to nothing.
+    // sees it; -1 where it shows next to nothing. An area is given in parts of
+    // the picture (0 to 1 across it and down it): a picture taken on a screen
+    // shown larger has more pixels than were asked for.
     Q_INVOKABLE qreal lightness(const QImage &picture, const QRectF &area) const;
 
-    // What the parts `areas` of a picture (rectangles) are like together: how
+    // What the parts `areas` of a picture (as above) are like together: how
     // light they are on the whole (`mean`), at their darkest and brightest but
     // for a tenth of them (`low`, `high`), and their `colour` on the whole.
     // Empty where they show next to nothing.

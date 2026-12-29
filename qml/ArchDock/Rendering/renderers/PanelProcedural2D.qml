@@ -741,6 +741,13 @@ Item {
         id: canvas
         objectName: "procedural-surface-canvas"
         property bool materialLoaded: false
+        // The screen's own pixels to one of the panel's. Canvas does not paint
+        // anew when they change.
+        readonly property real ratio: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+        onRatioChanged: {
+            requestPaint()
+            if (root.surfaceStyle.animated) energy.requestPaint()
+        }
 
         function loadMaterial() {
             if (!String(root.materialSource).length) {
@@ -1002,8 +1009,7 @@ Item {
     // longer than any panel, is shaded smaller and drawn at its full length.
     Canvas {
         id: embossTile
-        // The screen's own pixels to one of the panel's.
-        readonly property real ratio: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+        readonly property real ratio: canvas.ratio
         readonly property real shrink: Math.min(1, 4096 / (Math.max(root.tileWidth, root.tileHeight) * ratio))
         onRatioChanged: refresh()
         visible: false

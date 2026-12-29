@@ -343,7 +343,9 @@ Item {
     readonly property bool panelLookSeen: !decorationShown || entryParts.length > 0
         || (pedestalOwnMaterial && standsSeen && pedestalTextureLook === "panel")
     readonly property bool materialAnimationActive: lookAnimated && panelLookSeen
-    readonly property real materialPulse: breath.beat
+    // With all animations off it rests at its least, as after a start. A
+    // panel out of sight keeps the moment it was at.
+    readonly property real materialPulse: reducedMotion ? 0 : breath.beat
     SteadyPhase {
         id: breath
         // The looks whose light it is (energyStrength). Stands in a glowing
@@ -2560,18 +2562,18 @@ Item {
     }
     // How far the platform's rim is from the dock's middle along (ux, uy),
     // in the scene's units: an ellipse's reach for a generated platform, the
-    // farthest vertex near that direction for a theme's mesh (the mesh turns
-    // with the layout); `fallback` without a platform to measure.
+    // farthest vertex near that direction for a theme's mesh; `fallback`
+    // without a platform to measure. The platform is stretched (Scale X and
+    // Y) in its own frame, which then turns with the layout.
     function folderRimDistance(ux, uy, fallback) {
-        if (generatedPlatform) {
-            const rx = Math.max(0.01, platformReachX), ry = Math.max(0.01, platformReachY)
-            return platformScale / Math.hypot(ux / rx, uy / ry)
-        }
+        const turn = Math.atan2(uy, ux) + layoutAngle * Math.PI / 180
+        if (generatedPlatform)
+            return platformScale / Math.hypot(Math.cos(turn) / Math.max(0.01, platformReachX * shownScaleX),
+                                              Math.sin(turn) / Math.max(0.01, platformReachY * shownScaleY))
         if (platformMesh && platformMesh.positions) {
-            const turn = Math.atan2(uy, ux) + layoutAngle * Math.PI / 180
             let farthest = 0
             for (const vertex of platformMesh.positions) {
-                const x = Number(vertex[0]), y = Number(vertex[1])
+                const x = Number(vertex[0]) * shownScaleX, y = Number(vertex[1]) * shownScaleY
                 const along = x * Math.cos(turn) + y * Math.sin(turn)
                 const across = -x * Math.sin(turn) + y * Math.cos(turn)
                 if (along > 0 && Math.abs(across) <= along * 0.27) farthest = Math.max(farthest, along)

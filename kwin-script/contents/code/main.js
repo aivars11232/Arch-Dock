@@ -21,9 +21,11 @@ function outputIndex(output) {
 }
 
 // Whether the window shows on the virtual desktop and activity in use: one
-// elsewhere covers nothing on the screen.
+// elsewhere covers nothing on the screen. KWin can switch the desktops of each
+// screen by themselves: the window's own screen counts.
 function onCurrentDesktop(window) {
-    const current = workspace.currentDesktop;
+    const current = window.output && workspace.currentDesktopForScreen
+        ? workspace.currentDesktopForScreen(window.output) : workspace.currentDesktop;
     const desktops = window.desktops || [];
     const onDesktop = window.onAllDesktops === true || desktops.length === 0 || !current
         || desktops.some(function(desktop) { return desktop && desktop.id === current.id; });

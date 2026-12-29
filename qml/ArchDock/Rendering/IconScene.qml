@@ -1111,6 +1111,10 @@ Item {
                     }
                 }
                 property bool textureLoaded: false
+                readonly property real ratio: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+                // Painted in the screen's own pixels, and Canvas does not
+                // paint anew when they change.
+                onRatioChanged: requestPaint()
                 function loadTexture() {
                     const source = String(pedestalLayer.textureSource)
                     if (source.length && !isImageLoaded(source)) loadImage(source)
@@ -1138,7 +1142,6 @@ Item {
                     const moving = root.pedestalMotionActive
                     // Kept in the screen's own pixels, more than the canvas's
                     // size says where the screen is shown larger.
-                    const ratio = Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
                     const key = moving ? [pedestalLayer.paintKey, textureLoaded, pedestalLayer.spinStep,
                                           pedestalLayer.wobbleStep, ratio].join("|") : ""
                     const painted = moving ? StandFrames.frame(key) : null
@@ -2110,7 +2113,8 @@ Item {
         id: hologramSource
 
         readonly property int pixels: Math.max(16, Math.min(512,
-            Math.ceil(root.logicalSize * root.glyphRoom * Math.max(1, Screen.devicePixelRatio))))
+            Math.ceil(root.logicalSize * root.glyphRoom
+                * Math.max(1, root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio))))
         sourceItem: root.hologramDrawn && root.shaded ? glyphLayer : null
         hideSource: root.hologramDrawn
         live: true

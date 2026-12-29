@@ -93,6 +93,10 @@ Item {
             renderStrategy: Canvas.Threaded
             property bool materialLoaded: !String(root.textureSource).length
             property string loadedSource: ""
+            readonly property real ratio: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+            // Painted in the screen's own pixels, and Canvas does not paint
+            // anew when they change.
+            onRatioChanged: requestPaint()
 
             function loadMaterial() {
                 if (!available) return

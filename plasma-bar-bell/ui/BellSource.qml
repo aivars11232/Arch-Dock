@@ -206,7 +206,12 @@ Item {
     Connections {
         target: root.settings
         function onNotificationsInhibitedUntilChanged() { root.look() }
-        function onSettingsChanged() { root.look() }
+        // (The list does not ask again by itself what is kept.)
+        function onSettingsChanged() {
+            root.look()
+            root.history.invalidateFilter()
+            root.count()
+        }
     }
     // (It ends by itself, and the ages of the notifications go on.)
     property date now: new Date()

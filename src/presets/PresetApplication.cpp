@@ -88,6 +88,12 @@ std::optional<PanelSettingsTransactionDraft> PresetApplication::preparePanel(
         values.insert(appearance, own.isEmpty() || own == picture ? QStringLiteral("glass") : own);
     }
     values.insert(changes);
+    // Fit content ends a panel's Fill, as in Panel Studio. Kept in its record,
+    // it would come back with the next preset that has a length of its own.
+    const QString lengthMode = QStringLiteral("lengthMode");
+    if (values.value(QStringLiteral("dynamic")).toBool() && !values.contains(lengthMode)
+        && snapshot.placement.lengthMode.value_or(QString()) == QLatin1String("fill"))
+        values.insert(lengthMode, panelLengthChoice(true, {}));
     auto result = prepare(snapshot, globals, values, errorCode);
     if (!result) return std::nullopt;
     auto &candidate = result->candidatePanel;

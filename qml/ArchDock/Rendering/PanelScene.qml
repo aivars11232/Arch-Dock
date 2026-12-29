@@ -1355,6 +1355,9 @@ Item {
                   degrees: Math.abs(((turn % 360) + 540) % 360 - 180) })
     }
     onRotationGeometryAvailableChanged: if (!rotationGeometryAvailable) resetTurn()
+    // A turn the wheel or a drag gave the panel ends where they no longer
+    // turn it: nothing could straighten it then.
+    onMotionTargetChanged: if (motionTarget === "items") resetTurn()
     onTravelGeometryAvailableChanged: if (!travelGeometryAvailable) resetTravel()
     // Another layout starts with its entries in their own places and the
     // panel unturned.
@@ -3061,16 +3064,19 @@ Item {
         if (to - from < 2 || far - near < 2)
             return
         const scale = Math.min(1, 256 / Math.max(item.width, item.height))
+        // (In parts of the picture: it has more pixels than are asked for on a
+        // screen shown larger.)
+        const wide = Number(item.width), high = Number(item.height)
         const area = verticalLayout
-            ? Qt.rect(near * scale, from * scale, (far - near) * scale, (to - from) * scale)
-            : Qt.rect(from * scale, near * scale, (to - from) * scale, (far - near) * scale)
+            ? Qt.rect(near / wide, from / high, (far - near) / wide, (to - from) / high)
+            : Qt.rect(from / wide, near / high, (to - from) / wide, (far - near) / high)
         surfacePicture.take(item, Qt.size(Math.max(1, Math.round(item.width * scale)), Math.max(1, Math.round(item.height * scale))),
             function(result) {
                 if (sceneGoingAway) return
                 const light = surfacePicture.lightness(result.image, area)
                 // (Without glass, for letters in the panel's own colour.)
                 const under = surfacePicture.tones(result.image, !glassOnSurface.length ? [area] : glassOnSurface.map(function(place) {
-                    return Qt.rect(place.x * scale, place.y * scale, place.width * scale, place.height * scale)
+                    return Qt.rect(place.x / wide, place.y / high, place.width / wide, place.height / high)
                 }))
                 if (under.mean !== undefined) barGlassUnder = under
                 if (light >= 0) surfaceLightness = light
@@ -4200,9 +4206,11 @@ Item {
             // enabled: KDE draws an icon grey and faint inside a disabled
             // one, and an entry that takes no input keeps its colours.
             // (The pointer that holds a hilt goes over them with it: they are
-            // there as before.)
+            // there as before. One still inside the hilt is no larger than
+            // a point: Qt cannot undo that scale, and takes the window's
+            // corner for the entry's.)
             readonly property bool sceneRevealed: root.entryInteractionEnabled && segmentOpen && onTrack
-            readonly property bool sceneInputEnabled: sceneRevealed && !root.hiltHeld
+            readonly property bool sceneInputEnabled: sceneRevealed && !root.hiltHeld && bladeRide.share > 0
             readonly property bool sceneVisible:
                 root.entriesMoving && segmentOpen && onTrack
             readonly property var sceneGeometry: geometryOutput

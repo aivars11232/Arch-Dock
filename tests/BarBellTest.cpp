@@ -264,6 +264,32 @@ private Q_SLOTS:
         QTRY_COMPARE(history->rowCount(), 0);
     }
 
+    // What Plasma keeps in its history is set in System Settings: the list
+    // follows a change at once, as the count does.
+    void theListFollowsWhatPlasmaKeeps()
+    {
+        ring();
+        auto *history = source->property("history").value<QAbstractItemModel *>();
+        auto *settings = source->property("settings").value<QObject *>();
+        QVERIFY(history && settings);
+        desktop.tell(11, QStringLiteral("slight"), {{QStringLiteral("urgency"), QVariant::fromValue(uchar(0))}});
+        desktop.gone(11, 1);
+        QTRY_COMPARE(source->property("model").value<QAbstractItemModel *>()->rowCount(), 1);
+        QTest::qWait(50);
+        const bool kept = settings->property("lowPriorityHistory").toBool();
+        QCOMPARE(history->rowCount(), kept ? 1 : 0);
+        for (const bool now : {!kept, kept})
+        {
+            settings->setProperty("lowPriorityHistory", now);
+            // (Told once the settings are saved, by whoever changes them.)
+            QVERIFY(QMetaObject::invokeMethod(settings, "settingsChanged"));
+            QCOMPARE(history->rowCount(), now ? 1 : 0);
+            QCOMPARE(source->property("clearable").toInt(), now ? 1 : 0);
+        }
+        desktop.gone(11, 2);
+        QTRY_COMPARE(source->property("model").value<QAbstractItemModel *>()->rowCount(), 0);
+    }
+
     // The PC's clock may be set back: what came before that bears a later time
     // than what comes now. The list once open, only the new ones count, and one
     // whose popup is over stays among those to be cleared.

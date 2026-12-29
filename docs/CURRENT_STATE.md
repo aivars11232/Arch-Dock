@@ -327,6 +327,60 @@ Round fifteen, corrected:
   away only after the script that removes it, where Arch Dock still found it
   (`removeOwnedFreePanelHostByIdentity`).
 
+Round sixteen, corrected:
+
+- **On screens shown larger than 100 %** the built-in skins (Energy Frame, Sci-fi
+  Chassis) and platforms drawn from a picture showed only the upper left part of
+  their artwork, enlarged: Qt reads a drawing (SVG) larger by the screen's scale,
+  and the layers cut their pieces from it by its own size
+  (`PanelSkinLayer2D.rasterSource`). Until round twelve such a panel fell back to
+  the plain look there, so this never showed before.
+- **A platform drawn from a picture of pixels** (PNG, in a package of the user's own)
+  is whole at every size: Qt only ever makes such a picture smaller, and both ways alike.
+- **A closed folder with stands in the panel's look** no longer keeps Grey Gold
+  Frame's or Platinum Edge's lights running (`FolderTrackHost`).
+- **A panel that closes by splitting its skin in two** takes a look that cannot split:
+  it closes along its length then. The new look was refused with a message about
+  "presentation-mechanism-unavailable" (`preparePanelSettingsDraftOn`).
+- **A picture imported on a 3D panel that wears a decoration** takes the decoration's
+  place and leaves the panel in 3D.
+- **The list of presets keeps its place** also when a gap or a heading stands at its
+  upper edge.
+- **The bars' bell follows Plasma's history settings** at once, its list as well as its
+  count (`BellSource`).
+- **Where KWin switches the virtual desktops of each screen by themselves** a window
+  counts as visible by the desktop of its own screen (`kwin-script`), so that bars hide
+  for the right windows.
+
+Round seventeen, corrected:
+
+- **A look without the panel's way of closing** is offered on Appearance and imported
+  as a package too, not only set: the theme cards were missing without a word
+  (`otherWaysToClose`, `PanelRegistry::themeCandidateForTheme`, `importTheme`). A package
+  is also judged by its own renderer, no longer by that of the look it replaces.
+- **Load on a theme's card** follows what is changed in Panel Studio and not applied yet,
+  as the cards do (`panelThemeCandidate`).
+- **A folder opened as a grid** beside a large 3D panel in a corner of the screen covered
+  some of the panel's icons; it opens where none is under it now. A ring or Möbius strip
+  opened beside the screen's edge took a third of a second to find its place; the ways
+  that leave the screen are given up at once.
+- **Folders on a 3D panel stretched one way** open from its edge as it is drawn.
+- **A panel turned by the wheel** stands straight again once "Motion moves" says only the
+  icons.
+- **Icons still inside a resting blade's hilt** take no clicks.
+- **With all animations off** the light of stands in a glowing look rests as after a start.
+- **On screens shown larger than 100 %** the glass and the letters of a bar's widgets
+  follow what lies under them, no longer another part of the bar
+  (`ItemPicture::tones` takes parts of the picture); a holographic panel's or stand's
+  outlines are as strong as at 100 %; and panelpapers, tiles and stands are painted anew
+  when the scale changes.
+- **Overview names the decoration** a panel wears, in place of the panelpaper and colour
+  it does not show.
+- **Display** is offered only for panels it moves: a free panel is dragged to another
+  screen.
+- **A preset that fits its content** ends Fill for good; the next preset with a length of
+  its own brought it back.
+
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
 - **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and

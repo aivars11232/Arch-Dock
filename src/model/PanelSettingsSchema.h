@@ -190,6 +190,10 @@ public:
     // Whether the value is one every look can take, also where the field is
     // not offered: standing open, and not turned.
     [[nodiscard]] static bool standsPlain(const QString &key, const QVariant &value);
+    // How a panel on this edge closes under a look that lacks its own way of
+    // closing, as values of its record, the best first: along its length, or
+    // else not at all.
+    [[nodiscard]] static QList<QVariantMap> otherWaysToClose(const QString &edge);
     [[nodiscard]] static bool supportsMutationInterface(
         PanelSettingsFieldScope scope,
         const QString &key,

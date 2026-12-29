@@ -3210,10 +3210,28 @@ function folderShapePlanned(shape, options) {
             result.push(along(centre, turned(direction, -span / 2 + span * index / steps), radius));
         return result;
     }
+    // Flat, a whole ring or strip is looked for among the ways out that stay
+    // on the screen first: one is given up as soon as it has left it, which
+    // spares most of the work beside an edge. Only where none fits is every
+    // way looked at to its end.
+    let hurry = !project && ringLike && screen !== null;
+    // Whether children at `points`, moved `distance` out, are past an edge of
+    // the screen the way they go. A few tell.
+    function goneOut(points, direction, distance) {
+        for (let index = 0; index < points.length; index += Math.max(1, points.length >> 2)) {
+            const child = cell(along(points[index], direction, distance));
+            if ((direction.x < 0 && child.x < screen.x - 0.5) || (direction.y < 0 && child.y < screen.y - 0.5)
+                    || (direction.x > 0 && child.x + child.width > screen.x + screen.width + 0.5)
+                    || (direction.y > 0 && child.y + child.height > screen.y + screen.height + 0.5))
+                return true;
+        }
+        return false;
+    }
     // Flat: how far out along `direction`, from `nearest` on, children at
     // `points` (where they stand 0 out) all keep clear, and whether they do so
-    // before `farthest` (`fits`). The one in the way at one distance is most
-    // likely in the way at the next: it is looked at first.
+    // before `farthest` (`fits`); null for a way given up in a hurry. The one
+    // in the way at one distance is most likely in the way at the next: it is
+    // looked at first.
     function clearOutFrom(nearest, farthest, points, direction) {
         let inTheWay = 0;
         const allClear = function(distance) {
@@ -3229,6 +3247,8 @@ function folderShapePlanned(shape, options) {
         };
         let distance = nearest;
         while (!allClear(distance)) {
+            if (hurry && goneOut(points, direction, distance))
+                return null;
             if (distance >= farthest)
                 return { distance: distance, fits: false };
             distance += 4;
@@ -3653,6 +3673,8 @@ function folderShapePlanned(shape, options) {
             const grid = gridAt(from + out);
             if (haste && !placesOnScreen(resting(grid)))
                 return { hidden: true };
+            result.crowded = !project && out >= largest
+                && resting(grid).some(function(point) { return !clear(point); });
             result.out = out;
             result.samples = resting(grid);
             result.start = "start";
@@ -3725,6 +3747,8 @@ function folderShapePlanned(shape, options) {
                     return out < 0 ? -1 : distance + out;
                 }
                 const out = clearOutFrom(distance, largest + reach, band(folder, reach), direction);
+                if (!out)
+                    return -1;
                 result.crowded = !out.fits;
                 return out.distance;
             };
@@ -3746,7 +3770,7 @@ function folderShapePlanned(shape, options) {
                 });
                 distance = besideFolder();
             }
-            if (haste && (result.crowded || distance < 0))
+            if (hurry ? distance < 0 : haste && (result.crowded || distance < 0))
                 return { hidden: true };
             result.out = distance - beside - reach;
             const centre = along(folder, direction, distance);
@@ -3972,6 +3996,8 @@ function folderShapePlanned(shape, options) {
                     distance += out;
                 } else {
                     const out = clearOutFrom(nearest, largest + reach, standing(0), direction);
+                    if (!out)
+                        return null;
                     result.crowded = !out.fits;
                     distance = out.distance;
                 }
@@ -4261,7 +4287,7 @@ function folderShapePlanned(shape, options) {
         }
         return best;
     }
-    const found = firstFitting(false);
+    let found = firstFitting(false);
     if (found && found.overflow <= 0.5)
         return found;
     if (!project && !ringLike) {
@@ -4282,22 +4308,34 @@ function folderShapePlanned(shape, options) {
         }
         return found;
     }
-    if (!project) {
-        // A whole ring or strip in a corner, the way with room between a side
-        // and the way back: where it stands nearest to the folder.
+    // A whole ring or strip in a corner, the way with room between a side and
+    // the way back: where it stands nearest to the folder.
+    function inCorner() {
         for (let fewer = 0; fewer < ringSteps.length; ++fewer) {
             let closest = null, least = Infinity;
             for (const degrees of [105, -105, 120, -120, 135, -135, 150, -150, 165, -165]) {
                 triedFrom = Infinity;
                 const candidate = placed(degrees, fewer), bounds = candidate.bounds;
+                if (candidate.overflow > 0.5)
+                    continue;
                 const away = Math.hypot(bounds.x + bounds.width / 2 - folder.x, bounds.y + bounds.height / 2 - folder.y);
-                if (candidate.overflow <= 0.5 && away < least - 0.5) {
+                if (away < least - 0.5) {
                     closest = candidate;
                     least = away;
                 }
             }
             if (closest)
                 return closest;
+        }
+        return null;
+    }
+    if (!project) {
+        const corner = inCorner();
+        if (corner)
+            return corner;
+        if (hurry) {
+            hurry = false;
+            found = firstFitting(false);
         }
     }
     if (!haste)
