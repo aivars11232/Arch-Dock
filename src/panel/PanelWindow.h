@@ -494,7 +494,7 @@ public slots:
     // presentation trigger: a panel resting collapsed with that trigger opens
     // only through this channel. The applet takes the pending request once.
     bool requestPanelPresentation(const QString &panelId, const QString &request);
-    QVariantMap takePanelPresentationRequest(const QString &panelId);
+    QVariantMap takePanelPresentationRequest(const QString &panelId, int appletId = -1);
     void resetSettings();
     void toggleAutoHide();
     void toggleDesktopSuite();
@@ -974,6 +974,9 @@ private:
     // being its widget: Plasma's Clone Panel copies the widget with its
     // settings, and a copy stays when the panel is switched off or made a bar.
     [[nodiscard]] bool isWidgetOfPanelCopy(const QString &panelId, int appletId) const;
+    // Whether the dock in such a copy sent this report (it names itself in
+    // it, `appletId`): it tells of the copy, not of the panel.
+    [[nodiscard]] bool reportedByPanelCopy(const QString &panelId, const QVariantMap &report) const;
     [[nodiscard]] QString nativeOwnershipToken(const QString &panelId) const;
     int nativePanelOffset(const QString &panelId) const;
     [[nodiscard]] std::optional<bool> nativePanelExistence(int panelId) const;

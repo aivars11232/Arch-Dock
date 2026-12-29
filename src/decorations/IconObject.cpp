@@ -35,6 +35,35 @@ constexpr char fileMagic[8] = {'A', 'D', 'I', 'C', 'O', 'N', '1', '\0'};
 
 } // namespace
 
+IconObjectMesh framed(const IconObjectMesh &object, const QRectF &frame, bool onPicture)
+{
+    IconObjectMesh mesh = object;
+    const float left = float(frame.x()), top = float(frame.y()), width = float(frame.width()),
+                height = float(frame.height());
+    QVector3D lowest(1e9f, 1e9f, 1e9f), highest(-1e9f, -1e9f, -1e9f);
+    for (std::size_t v = 0; v < mesh.vertices.size(); v += IconObjectMesh::stride)
+    {
+        float *p = &mesh.vertices[v];
+        p[0] = (left + (p[0] / 100 + 0.5f) * width - 0.5f) * 100;
+        p[1] = (0.5f - (top + (0.5f - p[1] / 100) * height)) * 100;
+        p[2] *= width;
+        if (onPicture)
+        {
+            p[6] = left + p[6] * width;
+            p[7] = 1 - (top + (1 - p[7]) * height);
+        }
+        for (int k = 0; k < 3; ++k)
+        {
+            lowest[k] = std::min(lowest[k], p[k]);
+            highest[k] = std::max(highest[k], p[k]);
+        }
+    }
+    mesh.minimum = lowest;
+    mesh.maximum = highest;
+    mesh.depth = object.depth * width;
+    return mesh;
+}
+
 QString iconObjectModels()
 {
     const auto holds = [](const QString &folder) {

@@ -473,6 +473,12 @@ QVariantMap PanelWindow::panelRendererConfiguration(const QString &panelId) cons
     configuration.insert(QStringLiteral("studioHoldsShown"), studioHoldsShown(panelId));
     // The dock tells it back with how thick it needs the panel to be.
     const QVariantMap record = definition->toLegacyMap();
+    // A panel given no angle of its own to be seen from is seen from its
+    // look's (an imported look's, say), which the schema's default angles
+    // would hide.
+    for (const QString &angle : {QStringLiteral("scene3DCameraPitch"), QStringLiteral("bakedTilt")})
+        if (!record.contains(angle))
+            configuration.remove(angle);
     configuration.insert(QStringLiteral("wornLook"), wornLook([&record](const QString &key) { return record.value(key); }));
 
     const QVariantMap capabilityResolution =

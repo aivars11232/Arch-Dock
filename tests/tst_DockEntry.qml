@@ -1025,6 +1025,31 @@ TestCase {
         compare(panelHovered, -1)
     }
 
+    // The right button is for the icon's menu, also when the pointer slides a
+    // little while it is held: the icon is not taken along.
+    function test_rightPressThatSlidesOpensTheMenu() {
+        const calls = []
+        const item = createHostedEntry({ magnificationEnabled: false,
+                                         reorder: function(from, before) { calls.push(before); return true } })
+        // (A drag begins past half a grid unit.)
+        const slide = function(icon, button) {
+            mousePress(icon, 10, 30, button)
+            for (const x of [18, 28, 38, 48])
+                mouseMove(icon, x, 30, 20, button)
+        }
+        slide(item, Qt.RightButton)
+        verify(!item.dragging)
+        mouseRelease(item, 48, 30, Qt.RightButton)
+        tryCompare(item, "contextMenuVisible", true)
+        compare(calls.length, 0)
+
+        // The left button takes it.
+        const taken = createHostedEntry({ magnificationEnabled: false })
+        slide(taken, Qt.LeftButton)
+        verify(taken.dragging)
+        mouseRelease(taken, 48, 30)
+    }
+
     // An icon that takes no input does nothing when pressed and takes no
     // focus, and is drawn in its colours: KDE draws an icon grey and faint
     // when it, or an item it is in, is disabled.

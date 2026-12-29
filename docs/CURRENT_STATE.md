@@ -273,6 +273,30 @@ Round thirteen, corrected:
 - **Files and folders whose names begin with ":"** open. Qt read such a name as one
   of its own resources.
 
+Round fourteen, corrected:
+
+- **A 3D icon moved on its tile keeps its shape and thickness.** It is cut from a
+  square round its picture (`IconScene.solidSquare`), laid where the picture stands
+  (`IconCutter.frame`), and moves with the slider without being cut again. Moved in
+  the moment its picture is taken, the picture is taken again.
+- **The picture a flat panel's 3D icon wears** is written whole
+  (`ItemPicture::save`): panels of one program share the file.
+- **An icon's 3D object whose file is damaged** is made again (`IconModel`).
+- **A copy made with Plasma's Clone Panel** no longer moves the panel it was made
+  from, lets go of its open menus or takes its requests: a dock names itself in what
+  it reports (`appletId`, `PanelWindow::reportedByPanelCopy`).
+- **With every screen off or asleep** Arch Dock's bars and its start at login stay.
+  Qt shows a screen without a size then, on which no bar can be placed; it was taken
+  for "no bars" (`barHostRecordsJson`). New test: `no-screen-test`.
+- **An imported look with a viewing angle of its own** is seen from it on the
+  desktop, as in Panel Studio (`panelRendererConfiguration`).
+- **Panel Studio** offers Magnification's size, reach and falloff only while
+  Magnification is on, and Re-render and Clear only with imported artwork.
+- **A right press that slides a little** opens the icon's menu instead of taking the
+  icon along (`DockEntry`).
+- **The Arch Dock Control button** says "Start Arch Dock to configure it" while Arch
+  Dock does not run (`ControlButton.qml`; new test `control-button-test`).
+
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
 - **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and
@@ -5033,9 +5057,9 @@ can practically be applied", lime that "should look like lime", metal's
   placed as in a row); the scene now hands it over as
   `scenePedestalOnPath`. Found in the staged smoke's plasmashell log.
 - Audit, first items: the icon's motion settings with Animation None; the
-  icon glow colour while the icon glow shines. Next: magnification with
-  Magnification off (needs the draft's global values in the field
-  builder), the look's own glow on a skin without glow art.
+  icon glow colour while the icon glow shines. (Magnification with
+  Magnification off: since 2026-12-29.) Next: the look's own glow on a skin
+  without glow art.
 - Seen on a private copy of the owner's desktop: a ring that fits its box
   with Panel glow on had its light cut in a straight line along the box
   (the margin grew only for a shape reaching out of the box), and the glow

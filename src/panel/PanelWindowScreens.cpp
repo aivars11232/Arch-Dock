@@ -261,7 +261,7 @@ void PanelWindow::setPanelVisibilityMode(const QString &panelId, const QString &
 bool PanelWindow::reportPanelInteractionGuards(const QString &panelId,
                                               const QVariantMap &guards)
 {
-    if (!runtimePanelDefinition(panelId))
+    if (!runtimePanelDefinition(panelId) || reportedByPanelCopy(panelId, guards))
     {
         return false;
     }
@@ -612,7 +612,7 @@ QVariantMap PanelWindow::panelInteractionGuards(const QString &panelId) const
 bool PanelWindow::reportPanelPresentationState(const QString &panelId,
                                               const QVariantMap &state)
 {
-    if (!m_panelRegistry.panelIds().contains(panelId))
+    if (!m_panelRegistry.panelIds().contains(panelId) || reportedByPanelCopy(panelId, state))
     {
         return false;
     }
@@ -693,8 +693,11 @@ bool PanelWindow::requestPanelPresentation(const QString &panelId,
     return true;
 }
 
-QVariantMap PanelWindow::takePanelPresentationRequest(const QString &panelId)
+QVariantMap PanelWindow::takePanelPresentationRequest(const QString &panelId, int appletId)
 {
+    // Panel Studio's request is for the panel, not for a copy of it.
+    if (reportedByPanelCopy(panelId, {{QStringLiteral("appletId"), appletId}}))
+        return {{QStringLiteral("pending"), false}};
     const QString request = m_pendingPresentationRequests.take(panelId);
     return {
         {QStringLiteral("pending"), !request.isEmpty()},

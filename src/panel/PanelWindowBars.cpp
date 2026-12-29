@@ -16,9 +16,11 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDebug>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScreen>
 
 #include <algorithm>
 #include "updates/UpdateHold.h"
@@ -237,6 +239,12 @@ QString PanelWindow::barHostRecordsJson() const
     // Panels that cannot be read are no empty list: a bar host still running
     // keeps its bars as they are.
     if (m_panelRegistry.persistenceBlocked())
+        return {};
+    // Nor is there one while every screen is off or asleep: Qt then shows a
+    // screen without a size, on which no bar can stand. They come back with
+    // the screen.
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    if (std::all_of(screens.cbegin(), screens.cend(), [](const QScreen *screen) { return screen->geometry().isEmpty(); }))
         return {};
     QStringList panelIds = m_panelRegistry.panelIds();
     // A new bar a preset is tried on is shown before it is kept.
@@ -788,8 +796,6 @@ void PanelWindow::scheduleBarRecordsUpdate()
 
 void PanelWindow::publishBarRecords()
 {
-    // Nor do they say that there are no bars: Arch Dock goes on starting at
-    // login for them.
     if (m_panelRegistry.persistenceBlocked())
         return;
     // Here, a moment after a trial's end, and not in it: a preset tried in
@@ -797,6 +803,10 @@ void PanelWindow::publishBarRecords()
     // record as it stands.
     takeOutWidgetsRemovedInTrials();
     const QString records = barHostRecordsJson();
+    // Bars that cannot be told now are still there: the bar host goes on, and
+    // so does Arch Dock's start at login for them.
+    if (records.isEmpty())
+        return;
     m_barHost.setWanted(records != QLatin1String("[]"));
     if (records == m_barRecordsJson)
         return;

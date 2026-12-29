@@ -646,7 +646,9 @@ Item {
         hoverEnabled: true
         enabled: root.inputEnabled
         containmentMask: entryHitMask
-        drag.target: root.acceptDrops && (!root.editMode || root.reordersInEditMode) && root.entry.isStatus !== true ? dragProxy : null
+        // The right button opens the icon's menu, also when the pointer slides
+        // a little under it.
+        drag.target: pressedButtons !== Qt.RightButton && root.acceptDrops && (!root.editMode || root.reordersInEditMode) && root.entry.isStatus !== true ? dragProxy : null
         drag.threshold: Kirigami.Units.gridUnit / 2
         drag.smoothed: false
 

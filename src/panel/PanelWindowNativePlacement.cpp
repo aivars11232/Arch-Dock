@@ -259,6 +259,10 @@ QVariantMap PanelWindow::nativePanelHostState(const QString &panelId, const QVar
                            bounds.value(QStringLiteral("width")).toDouble(),
                            bounds.value(QStringLiteral("height")).toDouble());
     const QVariantMap state = m_windowWatcher.nativePanelState(report.bounds);
+    // The dock in a copy Plasma's Clone Panel made is told about its own
+    // window; the panel's place and length do not go by it.
+    if (reportedByPanelCopy(panelId, bounds))
+        return state;
     if (state.value(QStringLiteral("available")).toBool())
     {
         report.windowId = state.value(QStringLiteral("windowId")).toString();

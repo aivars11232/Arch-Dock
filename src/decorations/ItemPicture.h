@@ -29,6 +29,11 @@ public:
     // then. False when no picture can be taken.
     Q_INVOKABLE bool take(QQuickItem *item, const QSize &size, const QJSValue &done);
 
+    // Saves the part `area` of a picture (0 to 1 across and down it), `side`
+    // pixels a side, whole or not at all: whoever reads the file meanwhile
+    // reads the one before to its end.
+    Q_INVOKABLE bool save(const QImage &picture, const QRectF &area, int side, const QString &path) const;
+
     // How light the part `area` of a picture is, from 0 to 1, as the eye
     // sees it; -1 where it shows next to nothing.
     Q_INVOKABLE qreal lightness(const QImage &picture, const QRectF &area) const;

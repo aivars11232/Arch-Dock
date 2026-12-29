@@ -1916,6 +1916,7 @@ if(BUILD_TESTING)
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
       presetTrialLeavesAGrownPanelsLengthToPlasma
       plasmaPanelsMoveOnWhenAnEarlierOneGrows
+      aCopysReportsLeaveThePanelAsItIs
       aPanelsNewWindowIsNotInItsOwnWay
       aSpotDraggedPastAGrownPanelIsKept
       plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom
@@ -2018,6 +2019,14 @@ if(BUILD_TESTING)
       aPanelPlasmaMovesToAnotherScreenComesBack)
   set_tests_properties(plasma-two-screens-test PROPERTIES RUN_SERIAL TRUE ENVIRONMENT
     "ARCHDOCK_TWO_SCREENS_TEST=1;QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-two-screens.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-two-screens-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-two-screens-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-two-screens-cache")
+  # The only screen gone: Qt's stand-in for it, a screen without a size
+  # (ARCHDOCK_NO_SCREEN_TEST), with the same stand-ins.
+  add_test(NAME no-screen-test
+    COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
+      dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
+      theBarsStayWhileNoScreenIsOn)
+  set_tests_properties(no-screen-test PROPERTIES RUN_SERIAL TRUE ENVIRONMENT
+    "ARCHDOCK_NO_SCREEN_TEST=1;QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-no-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/no-screen-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/no-screen-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/no-screen-cache")
 
   qt_add_executable(
     panel-placement-test
@@ -2675,6 +2684,15 @@ if(BUILD_TESTING)
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_BootstrapCoordinator.qml)
   set_tests_properties(
     bootstrap-coordinator-test
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # The Arch Dock Control applet's button and its hint.
+  add_test(
+    NAME control-button-test
+    COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
+            -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_ControlButton.qml)
+  set_tests_properties(
+    control-button-test
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   add_test(

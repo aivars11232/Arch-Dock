@@ -1,11 +1,14 @@
 #include "ItemPicture.h"
 
+#include "IconPicture.h"
+
 #include <QCoreApplication>
 #include <QJSEngine>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
 #include <QQuickWindow>
+#include <QSaveFile>
 #include <QTimer>
 
 #include <algorithm>
@@ -69,6 +72,13 @@ bool ItemPicture::take(QQuickItem *item, const QSize &size, const QJSValue &done
     if (!result) return false;
     new TakenPicture(std::move(result), window, this, done);
     return true;
+}
+
+bool ItemPicture::save(const QImage &picture, const QRectF &area, int side, const QString &path) const
+{
+    const QImage part = ArchDock::pictureArea(picture, area, side);
+    QSaveFile file(path);
+    return !part.isNull() && file.open(QIODevice::WriteOnly) && part.save(&file, "PNG") && file.commit();
 }
 
 qreal ItemPicture::lightness(const QImage &picture, const QRectF &area) const

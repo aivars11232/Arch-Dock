@@ -120,27 +120,9 @@ PlasmoidItem {
         }
     }
 
-    compactRepresentation: MouseArea {
-        implicitWidth: Kirigami.Units.iconSizes.medium
-        implicitHeight: implicitWidth
-        hoverEnabled: true
-        enabled: dockService.registered
-        onClicked: root.openPanelSettings()
-
-        Kirigami.Icon {
-            anchors.centerIn: parent
-            width: Kirigami.Units.iconSizes.medium
-            height: width
-            source: "preferences-desktop-theme-global"
-            opacity: parent.enabled ? 1 : 0.42
-        }
-
-        // The tooltip is attached to this MouseArea; its parent (the compact
-        // container) has no containsMouse, which left the binding undefined.
-        QQC2.ToolTip.visible: containsMouse
-        QQC2.ToolTip.text: dockService.registered
-            ? qsTr("Configure Arch Dock")
-            : qsTr("Start Arch Dock to configure it")
+    compactRepresentation: ControlButton {
+        running: dockService.registered
+        onOpened: root.openPanelSettings()
     }
 
     fullRepresentation: ColumnLayout {

@@ -508,7 +508,7 @@ Item {
     readonly property bool flatSolidShown: flatSolidWanted && solidMesh !== null && solidPictureUrl.length > 0
         && flatSolidLoader.status === Loader.Ready && shaded
     // The picture a flat panel's solid wears: a copy of the icon's picture
-    // saved among the session's passing files (one per picture as drawn,
+    // (solidSquare) saved among the session's passing files (one per picture as drawn,
     // written over) and loaded by the 3D view as an ordinary picture. Qt Quick 3D
     // refreshes a picture taken from a live layer every frame, even after
     // the layer's item is gone, and crashed doing so.
@@ -526,17 +526,18 @@ Item {
             solidPictureUrl = ""
             return
         }
-        const pixels = Math.max(64, Math.min(512, Math.ceil(logicalSize * glyphRoom * Math.max(1, Screen.devicePixelRatio) * 2)))
+        const pixels = Math.max(64, Math.min(512, Math.ceil(logicalSize * glyphRoom * solidSquare.width
+            * Math.max(1, Screen.devicePixelRatio) * 2)))
         const folder = String(StandardPaths.writableLocation(StandardPaths.RuntimeLocation)).replace(/^file:\/\//, "")
         // Named by all that decides what the picture shows, and by the
         // program: panels, bars and Panel Studio keep their pictures in one
         // folder and never write over each other's with another.
         const path = folder + "/" + solidPictureName([Qt.application.name, resolvedIconSource, iconThemes, pixels, solidLayout,
             glyph.scale, glyph.opacity, styleState.reflectionOpacity].join("|"))
-        grabGlyph(function(result) {
-            if (result.saveToFile(path))
+        grabGlyph(pixels, function(result, square) {
+            if (glyphPicture.save(result.image, square, pixels, path))
                 root.solidPictureUrl = "file://" + path
-        }, Qt.size(pixels, pixels))
+        })
     }
     // A picture is taken only while the icon's window is shown: an icon moved
     // into a window not shown yet (an edge panel's dock moving into its window
@@ -548,13 +549,16 @@ Item {
     // window's drawing, and one taken while the icon (or the Studio page
     // holding it) was being destroyed crashed Arch Dock. The answer to a
     // grab is dropped when the icon went meanwhile (ItemPicture).
+    // `done` gets the glyph layer's picture, `pixels` across the solid's square
+    // of it, and that square. A picture that moved on its tile while it was
+    // taken may lie elsewhere on it: then it is taken again.
     property bool pictureTakingAllowed: false
     // Set first thing when the icon is being destroyed, while its layers
     // still exist: no picture is taken of it any more, and a 3D panel lets
     // go of its live layers at once (PanelScene3D's glyph and tile
     // textures), before Qt frees them.
     property bool goingAway: false
-    function grabGlyph(done, size) {
+    function grabGlyph(pixels, done) {
         if (goingAway)
             return
         const window = Window.window
@@ -562,7 +566,19 @@ Item {
             glyphGrabWaiting = true
             return
         }
-        if (!glyphPicture.take(glyphLayer, size, function(result) { if (pictureTakingAllowed) done(result) }))
+        // (Its numbers: the rectangle itself changes along with the property.)
+        const square = Qt.rect(solidSquare.x, solidSquare.y, solidSquare.width, solidSquare.height)
+        const layer = layerPixels(square, pixels)
+        if (!glyphPicture.take(glyphLayer, Qt.size(layer, layer), function(result) {
+            if (!pictureTakingAllowed)
+                return
+            if (square.x === solidSquare.x && square.y === solidSquare.y && square.width === solidSquare.width) {
+                done(result, square)
+            } else {
+                solidLayoutTaken = ""
+                solidLayoutSettle.restart()
+            }
+        }))
             glyphGrabWaiting = true
     }
     ItemPicture { id: glyphPicture }
@@ -598,15 +614,15 @@ Item {
     readonly property bool solidWanted: (meshVisualActive || flatSolidWanted) && solidDepth > 0
     property var solidMesh: null
     readonly property bool solidModelled: solidRelief === "modelled" && solidModel.ready
-    // How the icon's picture lies in the glyph layer at rest, and how it is
-    // coloured. The solid is cut from that layer and wears a still picture of
-    // it, so both are taken anew when this changes. The icon style is named,
-    // as two styles may differ only in the scale they show the picture at.
-    // What a hover or a press does to the picture is left out: the solid is
-    // not cut again for it.
+    // How large the icon's picture is drawn at rest, and how it is coloured.
+    // The solid is cut from the glyph layer and wears a still picture of it,
+    // so both are taken anew when this changes. The icon style is named, as
+    // two styles may differ only in the scale they show the picture at. Where
+    // the picture stands on its tile is left out - the solid moves with it
+    // (solidSquare) - and so is what a hover or a press does to the picture:
+    // the solid is not cut again for either.
     readonly property string solidLayout: [logicalSize, glyph.width, glyph.height, tileRenderingEnabled,
-        tileRenderingEnabled ? [tileValue("iconTileIconScale", 100, 25, 150), tileValue("iconTileIconOffsetX", 0, -40, 40),
-                                tileValue("iconTileIconOffsetY", 0, -40, 40)].join(" ") : "",
+        tileRenderingEnabled ? tileValue("iconTileIconScale", 100, 25, 150) : "",
         glyphTint, glyphIsMask, symbolInk, resolvedIconStyle.styleId,
         styledLayersActive && showReflection && styleReflection.layerCount > 0].join("|")
     // The layout the solid was last taken with.
@@ -638,8 +654,9 @@ Item {
                 solidMesh = null
             // (Its object may be about to come: nothing is cut meanwhile.)
             if (solidRelief !== "modelled" || !solidModel.looking)
-                grabGlyph(function(result) { solidCutter.ask(result.image, root.solidRelief, !root.bubbleTile) },
-                          Qt.size(Math.round(64 * glyphRoom), Math.round(64 * glyphRoom)))
+                grabGlyph(64, function(result, square) {
+                    solidCutter.ask(result.image, root.solidRelief, !root.bubbleTile, square)
+                })
         }
         refreshSolidPicture()
     }
@@ -647,16 +664,26 @@ Item {
     // more as a picture enlarged or moved on its tile reaches out of that
     // place. What is drawn from the layer - on a 3D panel, as a solid, as a
     // hologram - shows it on a square as much larger, so the icon is never
-    // cut off. The largest of the style's states counts, the pointer's too:
-    // a solid is not cut anew for it.
-    readonly property real glyphRoom: {
-        const onTile = tileRenderingEnabled ? tileValue("iconTileIconScale", 100, 25, 150) / 100 : 1
-        const half = onTile * (resolvedIconStyle.valid
-            ? IconStyleResolver.largestGlyphScale(effectiveIconStyleDefinition) : 1) / 2
-        const aside = Math.abs(tileRenderingEnabled ? tileValue("iconTileIconOffsetX", 0, -40, 40) : 0)
-        const above = Math.abs(tileRenderingEnabled ? tileValue("iconTileIconOffsetY", 0, -40, 40) : 0)
-        return Math.max(1, 2 * Math.max(glyph.width * half + aside, glyph.height * half + above)
+    // cut off.
+    readonly property real glyphRoom: Math.max(1,
+        2 * Math.max(glyph.width * largestPicture / 2 + Math.abs(pictureAside), glyph.height * largestPicture / 2 + Math.abs(pictureBelow))
             / Math.max(1, logicalSize))
+    // How large the picture is drawn at its largest - its size on the tile and
+    // the largest of the style's states, the pointer's too: a solid is not cut
+    // anew for it - and how far from the middle of the icon's place its tile
+    // moves it.
+    readonly property real largestPicture: (tileRenderingEnabled ? tileValue("iconTileIconScale", 100, 25, 150) / 100 : 1)
+        * (resolvedIconStyle.valid ? IconStyleResolver.largestGlyphScale(effectiveIconStyleDefinition) : 1)
+    readonly property real pictureAside: tileRenderingEnabled ? tileValue("iconTileIconOffsetX", 0, -40, 40) : 0
+    readonly property real pictureBelow: tileRenderingEnabled ? tileValue("iconTileIconOffsetY", 0, -40, 40) : 0
+    // The square of the glyph layer (0 to 1 across and down it) the solid is
+    // cut from and laid in: as large as the icon's place, or as a picture
+    // larger than that, round the picture's middle. So the solid is the same
+    // wherever the picture stands on its tile, and moves with it.
+    readonly property rect solidSquare: {
+        const layer = Math.max(1, logicalSize) * glyphRoom
+        const side = Math.max(1, logicalSize, Math.max(glyph.width, glyph.height) * largestPicture) / layer
+        return Qt.rect(0.5 + pictureAside / layer - side / 2, 0.5 + pictureBelow / layer - side / 2, side, side)
     }
     // Where the icon's own picture lies in the glyph layer the 3D scenes
     // draw from (0 to 1 across and down): the object is laid there.
@@ -665,6 +692,13 @@ Item {
                   (glyph.y + glyph.height * (1 - glyph.scale) / 2) / glyphLayer.height,
                   glyph.width * glyph.scale / glyphLayer.width, glyph.height * glyph.scale / glyphLayer.height)
         : Qt.rect(0.14, 0.14, 0.72, 0.72)
+    // How large the glyph layer's picture is taken for `pixels` pixels of that
+    // square: twice as large for a part of it, which rarely begins on a whole
+    // pixel.
+    function layerPixels(square, pixels) {
+        return square.width === 1 && square.x === 0 && square.y === 0
+            ? pixels : Math.min(2048, Math.round(2 * pixels / square.width))
+    }
     IconModel {
         id: solidModel
         iconSource: root.solidWanted && root.solidRelief === "modelled" ? root.resolvedIconSource : ""
@@ -703,6 +737,9 @@ Item {
     IconCutter {
         id: solidCutter
         directory: Qt.resolvedUrl(".")
+        frame: root.solidSquare
+        // On a flat panel it wears its saved picture (solidPictureUrl).
+        ownPicture: !root.meshVisualActive
         // An object made meanwhile comes first.
         onCut: solid => { if (root.solidWanted) root.solidMesh = root.solidModelled ? solidModel : solid }
     }
@@ -1658,10 +1695,8 @@ Item {
 
                 anchors.centerIn: parent
                 anchors.alignWhenCentered: false
-                anchors.horizontalCenterOffset: root.tileRenderingEnabled
-                    ? root.tileValue("iconTileIconOffsetX", 0, -40, 40) : 0
-                anchors.verticalCenterOffset: root.tileRenderingEnabled
-                    ? root.tileValue("iconTileIconOffsetY", 0, -40, 40) : 0
+                anchors.horizontalCenterOffset: root.pictureAside
+                anchors.verticalCenterOffset: root.pictureBelow
                 width: root.styleGlyphTreatmentActive
                     ? root.logicalSize * Math.max(
                         0.1, 1 - Number(root.styleInset.left || 0)

@@ -409,7 +409,7 @@ Item {
 
                             text: String(modelData.label || "")
                             icon.name: String(modelData.icon || "")
-                            enabled: modelData.available !== false
+                            visible: modelData.available !== false
                             onClicked: root.studioActionRequested(String(modelData.action || ""))
                         }
                     }

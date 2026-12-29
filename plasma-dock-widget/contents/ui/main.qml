@@ -478,7 +478,7 @@ PlasmoidItem {
     // Arch Dock gives a panel set to a length the room its icons need along
     // its edge from these. And how thick the decoration or skin it wears
     // needs the panel to be (DockWindowPolicy.thicknessAsked), and what it
-    // wears, as Arch Dock's settings told it.
+    // wears, as Arch Dock's settings told it. `appletId`: reportedAs.
     readonly property var nativeHostBounds: nativeHostWindow ? ({
         x: nativeHostWindow.x, y: nativeHostWindow.y,
         width: nativeHostWindow.width, height: nativeHostWindow.height,
@@ -486,8 +486,12 @@ PlasmoidItem {
         slot: vertical ? activeDockRepresentation.height : activeDockRepresentation.width,
         thick: DockWindowPolicy.thicknessAsked(settingsAnswered, activeDockRepresentation.scene.thicknessWanted,
                                                plasmaMargin),
-        wearing: String(configuration.wornLook || "")
+        wearing: String(configuration.wornLook || ""),
+        appletId: reportedAs
     }) : ({})
+    // Which widget tells: the dock in a copy of the panel (Plasma's Clone
+    // Panel) names the same panel. A bar's own dock is no widget of Plasma's.
+    readonly property int reportedAs: drawsBarSurface ? -1 : Number(Plasmoid.id)
     onNativeHostBoundsChanged: refreshNativeHostState()
     // How far along its edge the panel's window stands from where Qt has it:
     // KWin centres a side panel in the room the panels on the other edges
@@ -1373,7 +1377,8 @@ PlasmoidItem {
         popupOpen: root.menuOpen || presentationController.windowPreviewOpen,
         dragActive: presentationController.dragActive,
         keyboardFocus: presentationController.keyboardFocus,
-        editMode: presentationController.editMode
+        editMode: presentationController.editMode,
+        appletId: reportedAs
     })
 
     onReportedGuardsChanged: root.publishGuards()
@@ -1391,7 +1396,8 @@ PlasmoidItem {
     readonly property var reportedPresentation: ({
         surfaceState: presentationController.surfaceState,
         transitionState: presentationController.transitionState,
-        hostPhase: presentationController.hostPhase
+        hostPhase: presentationController.hostPhase,
+        appletId: reportedAs
     })
 
     onReportedPresentationChanged: root.publishPresentationState()
@@ -1414,7 +1420,7 @@ PlasmoidItem {
     function consumePresentationRequest() {
         if (panelId.length === 0 || !dockService.registered)
             return;
-        callDock("takePanelPresentationRequest", [panelId], function(reply) {
+        callDock("takePanelPresentationRequest", [panelId, reportedAs], function(reply) {
             const value = normalizeReply(reply);
             if (!value || value.pending !== true)
                 return;

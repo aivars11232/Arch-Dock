@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QRectF>
 #include <QString>
 #include <QVector3D>
 
@@ -34,6 +35,13 @@ struct IconObjectMesh
     // Its mean colour, [red, green, blue, 1].
     float colour[4] = {1, 1, 1, 1};
 };
+
+// The mesh laid in `frame`, a rectangle of the square the scene draws an icon
+// in (0 to 1 across and down): its own square (100 across, the middle at 0)
+// made that rectangle within the scene's, its depth as much larger or smaller
+// as it is wide. `onPicture`: where on the picture each point lies is made
+// where on the scene's square; otherwise it wears a picture of its own square.
+IconObjectMesh framed(const IconObjectMesh &mesh, const QRectF &frame, bool onPicture = true);
 
 // Where the installed models for the icons' objects lie (their folder), or
 // empty: ARCHDOCK_ICON_OBJECT_MODELS, or arch-dock/models in the data

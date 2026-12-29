@@ -82,12 +82,19 @@ std::shared_ptr<const ArchDock::CutSolid> cutSolid(ArchDock::DecorationScripts &
 IconCutSolid::IconCutSolid(std::shared_ptr<const ArchDock::CutSolid> solid, QObject *parent)
     : IconSolidSource(parent)
     , m_solid(std::move(solid))
+    , m_mesh(m_solid, &m_solid->mesh)
+    , m_reach(m_solid->reach)
 {
 }
 
-std::shared_ptr<const ArchDock::IconObjectMesh> IconCutSolid::mesh() const
+void IconCutSolid::lay(const QRectF &frame, bool onPicture)
 {
-    return {m_solid, &m_solid->mesh};
+    if (frame == QRectF(0, 0, 1, 1))
+        m_mesh = {m_solid, &m_solid->mesh};
+    else
+        m_mesh = std::make_shared<const ArchDock::IconObjectMesh>(ArchDock::framed(m_solid->mesh, frame, onPicture));
+    m_reach = m_solid->reach * frame.width();
+    emit modelled();
 }
 
 QVariantList IconCutSolid::colour() const
@@ -119,19 +126,32 @@ void IconCutter::setDirectory(const QUrl &directory)
     emit directoryChanged();
 }
 
+void IconCutter::setFrame(const QRectF &frame)
+{
+    if (m_frame == frame) return;
+    m_frame = frame;
+    emit frameChanged();
+    if (m_given) m_given->lay(m_frame, !m_ownPicture);
+}
+
+void IconCutter::setOwnPicture(bool own)
+{
+    if (m_ownPicture == own) return;
+    m_ownPicture = own;
+    emit ownPictureChanged();
+    if (m_given) m_given->lay(m_frame, !m_ownPicture);
+}
+
 void IconCutter::cancel()
 {
     m_wanted->fetch_add(1);
 }
 
-void IconCutter::ask(const QImage &picture, const QString &relief, bool globe)
+void IconCutter::ask(const QImage &picture, const QString &relief, bool globe, const QRectF &area)
 {
     const int generation = m_wanted->fetch_add(1) + 1;
     if (picture.isNull()) return give(nullptr);
-    QImage small = picture.convertToFormat(QImage::Format_RGBA8888);
-    if (small.size() != QSize(cutSide, cutSide))
-        small = small.scaled(cutSide, cutSide, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                    .convertToFormat(QImage::Format_RGBA8888);
+    const QImage small = ArchDock::pictureArea(picture, area, cutSide).convertToFormat(QImage::Format_RGBA8888);
     QCryptographicHash hash(QCryptographicHash::Sha1);
     hash.addData(QByteArrayView(reinterpret_cast<const char *>(small.constBits()), small.sizeInBytes()));
     const QString name = QString::fromLatin1(hash.result().toHex()) + QLatin1Char('|') + relief
@@ -163,6 +183,7 @@ void IconCutter::give(std::shared_ptr<const ArchDock::CutSolid> solid)
 {
     IconCutSolid *last = m_given;
     m_given = solid && !solid->mesh.indices.empty() ? new IconCutSolid(std::move(solid), this) : nullptr;
+    if (m_given) m_given->lay(m_frame, !m_ownPicture);
     emit cut(m_given);
     if (last) last->deleteLater();
 }

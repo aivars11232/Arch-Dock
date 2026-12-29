@@ -1225,6 +1225,7 @@ private slots:
     void windowsCoverPanels();
     void showDesktopUncoversPanels();
     void managedVersionTwoCapabilitiesDriveFallbackAndEditorVisibility();
+    void anImportedLookIsSeenFromItsOwnAngle();
     void rendererProjectionPreservesConsumedValuesWithoutProtectedState();
     void editorDraftResolutionIsReadOnlyAndCannotAuthorizeHiddenState();
     void builtInThemeCandidateCommitsThroughUnifiedTransaction();
@@ -1261,6 +1262,7 @@ private slots:
     void plasmaEditsOfTwoPanelsOnOneEdgeAreKept();
     void presetTrialLeavesAGrownPanelsLengthToPlasma();
     void plasmaPanelsMoveOnWhenAnEarlierOneGrows();
+    void aCopysReportsLeaveThePanelAsItIs();
     void aPanelsNewWindowIsNotInItsOwnWay();
     void aSpotDraggedPastAGrownPanelIsKept_data();
     void aSpotDraggedPastAGrownPanelIsKept();
@@ -1275,6 +1277,7 @@ private slots:
     void aLostPanelIsPutBackOnceNothingHoldsItUp();
     void aBarHostThatComesUpAfterTheLastBarIsAskedToQuit();
     void theBarsStayWhileTheSavedPanelsCannotBeRead();
+    void theBarsStayWhileNoScreenIsOn();
     void switchedOffPanelsGiveTheirEdgeBack_data();
     void switchedOffPanelsGiveTheirEdgeBack();
     void aPanelPlasmaDoesNotRemoveIsHidden();
@@ -1375,6 +1378,8 @@ private slots:
     void wholePanelRotationFieldsAreGatedByTheResolver();
     void spacingIsHiddenWhereItMovesNothing();
     void studioMotionAndDirectionRows();
+    void studioMagnificationRowsNeedMagnification();
+    void studioArtworkButtonsNeedArtwork();
     void studioColoursThatShowOnTheLaserGate();
     void studioPagePictures();
     void settingsAudit();
@@ -9129,6 +9134,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("plasmaEditsOfTwoPanelsOnOneEdgeAreKept"),
         QStringLiteral("presetTrialLeavesAGrownPanelsLengthToPlasma"),
         QStringLiteral("plasmaPanelsMoveOnWhenAnEarlierOneGrows"),
+        QStringLiteral("aCopysReportsLeaveThePanelAsItIs"),
         QStringLiteral("aPanelsNewWindowIsNotInItsOwnWay"),
         QStringLiteral("aSpotDraggedPastAGrownPanelIsKept"),
         QStringLiteral("plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom"),
@@ -9142,6 +9148,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aLostPanelIsPutBackOnceNothingHoldsItUp"),
         QStringLiteral("aBarHostThatComesUpAfterTheLastBarIsAskedToQuit"),
         QStringLiteral("theBarsStayWhileTheSavedPanelsCannotBeRead"),
+        QStringLiteral("theBarsStayWhileNoScreenIsOn"),
         QStringLiteral("addPanelMenuAddsAnEmptyBar"),
         QStringLiteral("newFreePanelTrialsAreNoBars"),
         QStringLiteral("aPanelArchDockDoesNotHaveIsRemoved"),
@@ -9363,6 +9370,30 @@ void PanelWindowCapabilityTest::editorSnapshotsExposeOnlyProjectedEditableState(
              QStringLiteral("plain-original"));
     QVERIFY(!studioSnapshot.value(QStringLiteral("iconStyles")).toList().isEmpty());
     QVERIFY(!window.iconStyleDefinitions().isEmpty());
+}
+
+// A look seen from an angle of its own (an imported one, say) is seen from it
+// on the desktop until the panel is given another: Panel Studio's answers name
+// the schema's angles for a panel that has none, the desktop's leave them out.
+void PanelWindowCapabilityTest::anImportedLookIsSeenFromItsOwnAngle()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(!panel.isEmpty());
+    const QStringList angles{QStringLiteral("scene3DCameraPitch"), QStringLiteral("bakedTilt")};
+    for (const QString &angle : angles)
+    {
+        QVERIFY(!registry->panelDefinition(panel)->toLegacyMap().contains(angle));
+        QVERIFY2(!window.panelRendererConfiguration(panel).contains(angle), qPrintable(angle));
+        QVERIFY2(!window.dockConfiguration(panel).contains(angle), qPrintable(angle));
+        QVERIFY(registry->updatePanelChecked(panel, {{angle, 12.0}}));
+        QCOMPARE(window.panelRendererConfiguration(panel).value(angle).toDouble(), 12.0);
+        QCOMPARE(window.dockConfiguration(panel).value(angle).toDouble(), 12.0);
+    }
 }
 
 void PanelWindowCapabilityTest::managedVersionTwoCapabilitiesDriveFallbackAndEditorVisibility()
@@ -13861,6 +13892,102 @@ void PanelWindowCapabilityTest::presetTrialLeavesAGrownPanelsLengthToPlasma()
     QCOMPARE(edgePanelSettings(*registry, bottom), QStringLiteral("bottom|start|none|300|60|false"));
 }
 
+// The copy Plasma's Clone Panel makes of an edge panel holds a dock that names
+// the same panel. What that dock tells Arch Dock - where its window is and how
+// long its icons want to be, what is open in it, whether it is folded - is the
+// copy's: the panel itself is placed, held shown and seen by its own dock's.
+// The copy is still told about its own window.
+void PanelWindowCapabilityTest::aCopysReportsLeaveThePanelAsItIs()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QRect screen = QGuiApplication::primaryScreen()->geometry();
+    QCOMPARE(screen.size(), QSize(800, 600));
+    const QString panel = QStringLiteral("bottom");
+    // The panel's own dock is Plasma's widget 42, the copy's is 99.
+    constexpr int own = 42;
+    constexpr int copys = 99;
+    QVERIFY(holdEditedPanel(window, *registry,
+                            {{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("width"), 300}}));
+    bus.shell.host.content = 284;
+    bus.shell.host.setEditMode(false);
+    QVERIFY(panelPassesOver(window));
+    const QString place = bus.shell.place();
+    QCOMPARE(place, QStringLiteral("left|8|custom|300|784|300"));
+
+    const QRectF frame(8, screen.height() - 76, 300, 76);
+    const QRectF copysFrame(8, 0, 300, 76);
+    window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("own-window"), frame);
+    window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("copys-window"), copysFrame);
+    const auto windowOf = [&](const QRectF &where, int natural, int applet)
+    {
+        return window.nativePanelHostState(panel, {{QStringLiteral("x"), where.x()}, {QStringLiteral("y"), where.y()},
+                                                   {QStringLiteral("width"), where.width()},
+                                                   {QStringLiteral("height"), where.height()},
+                                                   {QStringLiteral("natural"), natural},
+                                                   {QStringLiteral("slot"), 284},
+                                                   {QStringLiteral("appletId"), applet}})
+            .value(QStringLiteral("windowId")).toString();
+    };
+    QCOMPARE(windowOf(frame, 284, own), QStringLiteral("own-window"));
+    QTest::qWait(600);
+    QVERIFY(!window.edgePlanDueForTesting());
+    QCOMPARE(bus.shell.place(), place);
+
+    // The copy, made longer by hand or with more in it, wants 200 px more.
+    QCOMPARE(windowOf(copysFrame, 484, copys), QStringLiteral("copys-window"));
+    QVERIFY(!window.edgePlanDueForTesting());
+    QTest::qWait(600);
+    QCOMPARE(bus.shell.place(), place);
+
+    // A menu is open on the panel; the pointer leaves the copy.
+    const auto open = [&]
+    {
+        return window.panelInteractionGuards(panel).value(QStringLiteral("popupOpen")).toBool();
+    };
+    QVERIFY(window.reportPanelInteractionGuards(panel, {{QStringLiteral("popupOpen"), true},
+                                                        {QStringLiteral("appletId"), own}}));
+    QVERIFY(open());
+    QVERIFY(!window.reportPanelInteractionGuards(panel, {{QStringLiteral("popupOpen"), false},
+                                                         {QStringLiteral("appletId"), copys}}));
+    QVERIFY(open());
+    // A dock from before the numbers names none: it is heard as before.
+    QVERIFY(window.reportPanelInteractionGuards(panel, {{QStringLiteral("popupOpen"), false}}));
+    QVERIFY(!open());
+
+    // The panel is folded, the copy is not.
+    const auto folded = [&](const char *surface, int applet) -> QVariantMap
+    {
+        return {{QStringLiteral("surfaceState"), QString::fromLatin1(surface)},
+                {QStringLiteral("transitionState"), QStringLiteral("idle")},
+                {QStringLiteral("hostPhase"), QStringLiteral("revealed")},
+                {QStringLiteral("appletId"), applet}};
+    };
+    const auto surface = [&]
+    {
+        return window.panelPresentationState(panel).value(QStringLiteral("surfaceState")).toString();
+    };
+    QVERIFY(window.reportPanelPresentationState(panel, folded("collapsed", own)));
+    QCOMPARE(surface(), QStringLiteral("collapsed"));
+    QVERIFY(!window.reportPanelPresentationState(panel, folded("open", copys)));
+    QCOMPARE(surface(), QStringLiteral("collapsed"));
+
+    // Panel Studio's Open Panel is the panel's, not the copy's.
+    QVERIFY(window.requestPanelPresentation(panel, QStringLiteral("open")));
+    QVERIFY(!window.takePanelPresentationRequest(panel, copys).value(QStringLiteral("pending")).toBool());
+    QVERIFY(window.takePanelPresentationRequest(panel, own).value(QStringLiteral("pending")).toBool());
+}
+
 // Two panels set to a length at the start of the bottom edge, with Plasma's
 // own panels played: the bottom panel, listed first, 300 long, and the top
 // panel moved there, 200 long, past it. The first panel's icons come to need
@@ -14498,6 +14625,47 @@ void PanelWindowCapabilityTest::theBarsStayWhileTheSavedPanelsCannotBeRead()
     PanelWindow window(engine);
     QCOMPARE(window.barHostRecordsJson(), QStringLiteral("[]"));
     QTRY_VERIFY(!QFileInfo::exists(loginEntry));
+}
+
+// The PC's only screen switched off or asleep: Qt then shows programs a
+// screen without a size, on which no bar can stand. Arch Dock does not take
+// that for no bars: the bar host is given no empty list and is not asked to
+// quit, and the start at login stays.
+void PanelWindowCapabilityTest::theBarsStayWhileNoScreenIsOn()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_NO_SCREEN_TEST"))
+        QSKIP("Runs on a screen without a size: no-screen-test.");
+    QVERIFY(QGuiApplication::primaryScreen() && QGuiApplication::primaryScreen()->geometry().isEmpty());
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QDBusConnection session = QDBusConnection::sessionBus();
+    const QString service = QStringLiteral("org.archdock.ArchDock.Bars");
+    StandInBarHost host;
+    QVERIFY(session.registerObject(QStringLiteral("/Bars"), &host, QDBusConnection::ExportAllSlots));
+    QVERIFY(session.registerService(service));
+    const QString loginEntry = ArchDock::BarAutostart::entryPath();
+    const auto leave = qScopeGuard([&]
+    {
+        session.unregisterService(service);
+        session.unregisterObject(QStringLiteral("/Bars"));
+        QFile::remove(loginEntry);
+    });
+    // One bar saved before the screen went.
+    {
+        PanelRegistry saved;
+        QVERIFY(!saved.addPanel(QStringLiteral("bottom"), QStringLiteral("launcher"), QStringLiteral("bar")).isEmpty());
+    }
+    QVERIFY(ArchDock::BarAutostart::sync(true, loginEntry, QStringLiteral("/usr/bin/arch-dock")));
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    QCOMPARE(window.barHostRecordsJson(), QString());
+    QTRY_VERIFY(host.asked >= 1);
+    QTest::qWait(500);
+    QCOMPARE(host.quits, 0);
+    QVERIFY(QFileInfo::exists(loginEntry));
 }
 
 // A panel no longer than it is thick stands along the edge Plasma says; where
@@ -16540,6 +16708,93 @@ void PanelWindowCapabilityTest::studioColoursThatShowOnTheLaserGate()
         QCOMPARE(worn().value("mainFinish").toString(), solid ? QString() : QStringLiteral("rainbow"));
         QCOMPARE(registry->panelValue(panel, QStringLiteral("panelDecorationMain")).toString(), QStringLiteral("#30a040"));
     }
+}
+
+// How large hovered icons grow, how far the wave reaches and how it falls off
+// are offered while Magnification is on, and the falloff only when a neighbour
+// joins in. Switched off in Panel Studio, they go at once.
+void PanelWindowCapabilityTest::studioMagnificationRowsNeedMagnification()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
+        {{"type", "launcher"}, {"magnificationRadius", 3}}).value("success").toBool());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> studio(component.createWithInitialProperties(
+        {{"selectedPanelId", panel}, {"mainTabIndex", 2}, {"subTabIndex", 1}}));
+    QVERIFY(studio);
+    const auto offered = [&]
+    {
+        QVariant rows;
+        QMetaObject::invokeMethod(studio.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        QStringList keys;
+        for (const QVariant &row : rows.toList())
+        {
+            const QString key = row.toMap().value("key").toString();
+            if (key.startsWith(QStringLiteral("magnification")))
+                keys.append(key);
+        }
+        keys.sort();
+        return keys;
+    };
+    const auto choose = [&](const char *key, const char *scope, const QVariant &value)
+    {
+        return QMetaObject::invokeMethod(studio.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", key}, {"scope", scope}})), Q_ARG(QVariant, value));
+    };
+    const QStringList all{"magnification", "magnificationEnabled", "magnificationFalloff", "magnificationRadius"};
+    QCOMPARE(offered(), all);
+    QVERIFY(choose("magnificationEnabled", "settings", false));
+    QTRY_COMPARE(offered(), QStringList{"magnificationEnabled"});
+    QVERIFY(choose("magnificationEnabled", "settings", true));
+    QTRY_COMPARE(offered(), all);
+    QVERIFY(choose("magnificationRadius", "panel", 1));
+    QTRY_COMPARE(offered(), (QStringList{"magnification", "magnificationEnabled", "magnificationRadius"}));
+}
+
+// Drawing imported artwork anew and taking it away are offered for a panel
+// that has some; Import is always there.
+void PanelWindowCapabilityTest::studioArtworkButtonsNeedArtwork()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto offered = [&]
+    {
+        const std::unique_ptr<QObject> studio(component.createWithInitialProperties({{"selectedPanelId", "bottom"}}));
+        QVariant rows;
+        QMetaObject::invokeMethod(studio.get(), "panelThemeRows", Q_RETURN_ARG(QVariant, rows));
+        QStringList actions;
+        for (const QVariant &row : rows.toList())
+            for (const QVariant &action : row.toMap().value("actions").toList())
+                if (action.toMap().value("available", true).toBool())
+                    actions.append(action.toMap().value("action").toString());
+        return actions;
+    };
+    QCOMPARE(offered(), QStringList{"import-theme"});
+    // A decoration package has no picture to draw anew.
+    QVERIFY(registry->importTheme("bottom", QUrl::fromLocalFile(QFINDTESTDATA("fixtures/theme-v2/valid-procedural.json"))));
+    QCOMPARE(offered(), (QStringList{"import-theme", "clear-theme"}));
+    QVERIFY(registry->clearTheme("bottom"));
+    QCOMPARE(offered(), QStringList{"import-theme"});
+    QTemporaryDir folder;
+    QImage picture(720, 76, QImage::Format_ARGB32);
+    picture.fill(QColor(40, 90, 160));
+    const QString file = folder.filePath("panel.png");
+    QVERIFY(picture.save(file));
+    QVERIFY(registry->importTheme("bottom", QUrl::fromLocalFile(file)));
+    QCOMPARE(offered(), (QStringList{"import-theme", "render-theme", "clear-theme"}));
 }
 
 void PanelWindowCapabilityTest::studioMotionAndDirectionRows()

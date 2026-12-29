@@ -3,6 +3,7 @@
 #include <QDBusConnection>
 #include <QIcon>
 #include <QImageReader>
+#include <QPainter>
 #include <QUrl>
 
 #include <algorithm>
@@ -68,6 +69,22 @@ QImage iconPicture(const IconPictureSource &source)
     // A file named ...@2x is no smaller for its name.
     picture.setDevicePixelRatio(1);
     return picture;
+}
+
+QImage pictureArea(const QImage &picture, const QRectF &area, int side)
+{
+    if (picture.isNull() || area.isEmpty() || side < 1) return {};
+    const QSize wanted(side, side);
+    if (area == QRectF(0, 0, 1, 1))
+        return picture.size() == wanted ? picture : picture.scaled(wanted, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    QImage part(wanted, QImage::Format_ARGB32_Premultiplied);
+    part.fill(Qt::transparent);
+    // The whole picture as large as makes the part that size.
+    const double across = side / area.width(), down = side / area.height();
+    QPainter painter(&part);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF(-area.x() * across, -area.y() * down, across, down), picture);
+    return part;
 }
 
 QImage withoutEmptyRoom(const QImage &picture)

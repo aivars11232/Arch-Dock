@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QObject>
+#include <QRectF>
 #include <QString>
 #include <QTimer>
 
@@ -50,6 +51,10 @@ private:
     QTimer m_settled;
     int m_revision = 0;
 };
+
+// The part `area` of a picture (0 to 1 across and down it, clear where it
+// reaches past the picture), `side` pixels a side.
+QImage pictureArea(const QImage &picture, const QRectF &area, int side);
 
 // The picture without the empty room round what it shows; a null one for a
 // picture with nothing in it.

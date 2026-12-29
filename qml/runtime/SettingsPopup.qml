@@ -2211,6 +2211,9 @@ Window {
             return EditorModel.platformTier((theme.panelStyle || {}).rendererTier
                 || (theme.capabilities || {}).preferredRendererTier);
         };
+        // Whether the panel wears a picture imported for it, or a package.
+        const importedPicture = String(panelRegistry.panelValue(selectedPanelId, "themeSource") || "").length > 0;
+        const importedPackage = String(panelRegistry.panelValue(selectedPanelId, "themePackageManifest") || "").length > 0;
         return [
             {
                 kind: "themeSamples",
@@ -2240,11 +2243,14 @@ Window {
                     {
                         label: qsTr("Re-render"),
                         icon: "view-refresh",
+                        // Only a picture is drawn anew at the panel's size.
+                        available: importedPicture,
                         action: "render-theme"
                     },
                     {
                         label: qsTr("Clear"),
                         icon: "edit-clear",
+                        available: importedPicture || importedPackage,
                         action: "clear-theme"
                     }
                 ]
@@ -2689,13 +2695,17 @@ Window {
                 return iconAppearanceRows();
             if (subTabIndex === 1) {
                 const rows = schemaSectionRows("icons-behavior", qsTr("Behavior"), qsTr("Icon motion and magnification."));
-                // The falloff shapes how the neighbours join a hover; with a
-                // reach of one icon or less no neighbour does, so it is not
-                // offered then.
-                if (Number(panelValue("magnificationRadius", 1)) <= 1)
-                    for (let index = rows.length - 1; index >= 0; --index)
-                        if (rows[index] && rows[index].key === "magnificationFalloff")
-                            rows.splice(index, 1);
+                // How large, how far and how it falls off show nothing while
+                // Magnification is off. The falloff shapes how the neighbours
+                // join a hover; with a reach of one icon or less no neighbour
+                // does, so it is not offered then either.
+                const magnified = Boolean(profileMode ? (desktopDrawnGlobals.magnificationEnabled ?? true)
+                                                      : globalValue("magnificationEnabled", true));
+                const idle = !magnified ? ["magnification", "magnificationRadius", "magnificationFalloff"]
+                    : Number(panelValue("magnificationRadius", 1)) <= 1 ? ["magnificationFalloff"] : [];
+                for (let index = rows.length - 1; index >= 0; --index)
+                    if (rows[index] && idle.includes(rows[index].key))
+                        rows.splice(index, 1);
                 // A label on hovering an icon (and the window previews of an
                 // application with windows): an icon's behaviour, so here.
                 const tooltips = fieldDescriptor("showTooltips", "settings");

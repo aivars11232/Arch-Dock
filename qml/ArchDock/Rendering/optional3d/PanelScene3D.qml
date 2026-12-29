@@ -1505,13 +1505,15 @@ Item {
         const diameter = Math.max(own, 1.08 * PlatformGeometry.containingScale(shape, halfSide, offsetX, offsetY))
         const mesh = visual ? visual.solidMesh : null
         const reach = mesh ? Number(mesh.reach || mesh.depth || 0) : 0
-        // The icon's frame is a hundred units over 0.72 of the cell: a unit
-        // is 0.0144 of half the cell.
+        // The icon's frame is a hundred units over 0.72 of the cell (of the
+        // larger square its picture is drawn on): a unit is 0.0144 of half
+        // the cell.
         // Each half of the shell, from the icon's middle: as deep as the
         // bubble is wide (a ball round a circle, a rhombus with depth round a
         // diamond, never a flat lens), and past the icon's reach.
         const stretch = IconSolid.depthStretch(mesh, root.iconDepth)
-        const height = Math.max(diameter, 0.15 + 1.25 * stretch * reach * 0.0144 * pictureScale)
+        const height = Math.max(diameter, 0.15 + 1.25 * stretch * reach * 0.0144 * pictureScale
+            * (visual ? visual.glyphRoom : 1))
         // The icon's middle: its picture's plane plus half its volume, in
         // the tile's frame (the glyph's plane sits a hundredth of the cell
         // before the tile, the volume's back on it; a hologram's volume

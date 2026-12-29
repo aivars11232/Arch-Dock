@@ -222,6 +222,15 @@ bool PanelWindow::isWidgetOfPanelCopy(const QString &panelId, int appletId) cons
     return ownApplet >= 0 && appletId != ownApplet;
 }
 
+bool PanelWindow::reportedByPanelCopy(const QString &panelId, const QVariantMap &report) const
+{
+    // While a profile is applied or a preset tried, the panel may stand in
+    // Plasma with a dock that is not saved as its own.
+    if (profileBusy() || (m_presetAudition && m_presetAudition->previewDefinition(panelId)))
+        return false;
+    return isWidgetOfPanelCopy(panelId, report.value(QStringLiteral("appletId"), -1).toInt());
+}
+
 QString PanelWindow::nativeOwnershipToken(const QString &panelId) const
 {
     return m_panelRegistry.panelValue(panelId, QStringLiteral("nativeOwnershipToken")).toString();

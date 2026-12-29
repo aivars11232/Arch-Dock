@@ -22,6 +22,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <sys/stat.h>
+
 #include <memory>
 
 using namespace ArchDock;
@@ -290,6 +292,45 @@ private slots:
         qunsetenv("ARCHDOCK_ICON_OBJECT_RETRY_MS");
     }
 
+    // An object's file that cannot be read any more is made again.
+    void aDamagedObjectIsMadeAgain()
+    {
+        const QString drawn = picture(QStringLiteral("olive.png"), QColor(90, 110, 30));
+        const QDir objects(m_root.filePath(QStringLiteral("cache/arch-dock/icon-objects")));
+        const auto kept = [&objects] {
+            const QStringList names = objects.entryList({QStringLiteral("*.adicon")}, QDir::Files);
+            return QSet<QString>(names.cbegin(), names.cend());
+        };
+        const QSet<QString> before = kept();
+        {
+            IconModel model;
+            model.setIconSource(drawn);
+            QTRY_VERIFY_WITH_TIMEOUT(model.ready(), 10000);
+        }
+        const QSet<QString> made = kept() - before;
+        QCOMPARE(made.size(), 1);
+        QFile file(objects.filePath(*made.cbegin()));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("cut short");
+        file.close();
+        // Enough others that the one read before is let go of.
+        QObject others;
+        for (int other = 0; other < 60; ++other)
+        {
+            auto *model = new IconModel(&others);
+            model->setIconSource(picture(QStringLiteral("other-%1.png").arg(other), QColor(200, other * 4, 5)));
+        }
+        const auto othersReady = [&others] {
+            const auto models = others.findChildren<IconModel *>();
+            return std::all_of(models.cbegin(), models.cend(), [](const IconModel *model) { return model->ready(); });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(othersReady(), 60000);
+        IconModel again;
+        again.setIconSource(drawn);
+        QTRY_VERIFY_WITH_TIMEOUT(again.ready(), 10000);
+        QVERIFY(loadIconObject(file.fileName()).has_value());
+    }
+
     // An icon showing its object is given another picture, which has none:
     // the relief cut from that picture stands in, never an object with
     // nothing in it.
@@ -414,6 +455,212 @@ private slots:
         QCOMPARE(view->property("finerPixels").toDouble(), 1.0);
         QVERIFY(view->setProperty("finerPixels", 2.0));
         QCOMPARE(light->property("finerPixels").toDouble(), 2.0);
+    }
+
+    // An icon's solid cut from its picture is the same wherever the icon
+    // stands on its tile: as large, as deep, with all its parts, and at its
+    // new place at once, before another is cut. What it wears lies on it,
+    // from a 3D panel's live picture of the icon as from the saved one of a
+    // flat panel.
+    void aMovedIconsSolidIsTheSame_data()
+    {
+        QTest::addColumn<bool>("in3D");
+        QTest::addColumn<QString>("relief");
+        QTest::newRow("block, 3D panel") << true << QStringLiteral("block");
+        QTest::newRow("rounded, 3D panel") << true << QStringLiteral("rounded");
+        QTest::newRow("block, flat panel") << false << QStringLiteral("block");
+        QTest::newRow("rounded, flat panel") << false << QStringLiteral("rounded");
+    }
+    void aMovedIconsSolidIsTheSame()
+    {
+        QFETCH(bool, in3D);
+        QFETCH(QString, relief);
+        // A disc with parts of its own on it.
+        QImage drawn(256, 256, QImage::Format_ARGB32_Premultiplied);
+        drawn.fill(Qt::transparent);
+        {
+            QPainter painter(&drawn);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(30, 90, 200));
+            painter.drawEllipse(QRectF(8, 8, 240, 240));
+            painter.setBrush(Qt::white);
+            painter.drawRoundedRect(QRectF(60, 60, 60, 136), 12, 12);
+            painter.setBrush(QColor(210, 40, 40));
+            painter.drawEllipse(QRectF(140, 90, 70, 70));
+        }
+        const QString file = m_root.filePath(QStringLiteral("parts.png"));
+        QVERIFY(drawn.save(file));
+        QQmlEngine engine;
+        engine.addImportPath(QStringLiteral(ARCHDOCK_RENDERING_IMPORT_ROOT));
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            IconScene {
+                property int aside: 0
+                readonly property Item pictureLayer: glyphLayerItem
+                logicalSize: 52
+                solidDepth: 0.5
+                tileShape: "rounded"
+                appearance: "glass"
+                showReflection: false
+                reducedMotion: true
+                tileSettings: ({ iconTileMode: "custom", iconTilesEnabled: true, iconTileIconOffsetX: aside })
+            }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.resize(200, 120);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("iconSource"), QUrl::fromLocalFile(file).toString()},
+            {QStringLiteral("solidRelief"), relief},
+            {QStringLiteral("meshVisualActive"), in3D},
+            {QStringLiteral("solidOnFlat"), !in3D}}));
+        auto *item = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(item);
+        item->setParentItem(window.contentItem());
+        // The solid as the icon shows it, in pixels.
+        struct Seen
+        {
+            double width = 0, depth = 0, middle = 0;
+            int triangles = 0;
+        };
+        // (The rendering module's class of that name, not the one built in here.)
+        const auto solid = [&object] {
+            auto *mesh = object->property("solidMesh").value<QObject *>();
+            return mesh && mesh->inherits("IconSolidSource") ? static_cast<IconSolidSource *>(mesh) : nullptr;
+        };
+        const auto pixel = [&object] { return object->property("pictureLayer").value<QQuickItem *>()->width() / 100; };
+        const auto seen = [&] {
+            const auto mesh = solid()->mesh();
+            return Seen{(mesh->maximum.x() - mesh->minimum.x()) * pixel(), solid()->property("depth").toDouble() * pixel(),
+                        (mesh->maximum.x() + mesh->minimum.x()) / 2 * pixel(), solid()->property("triangles").toInt()};
+        };
+        const auto alike = [](const Seen &now, const Seen &then, double middle, double share) {
+            const bool same = std::abs(now.width - then.width) < share * then.width
+                && std::abs(now.depth - then.depth) < share * then.depth && std::abs(now.middle - middle) < 1
+                && std::abs(now.triangles - then.triangles) < 2 * share * then.triangles;
+            if (!same)
+                qWarning() << "width" << now.width << then.width << "depth" << now.depth << then.depth << "middle"
+                           << now.middle << middle << "triangles" << now.triangles << then.triangles;
+            return same;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(solid(), 10000);
+        QTest::qWait(400);
+        const Seen resting = seen();
+        QVERIFY(resting.width > 20 && resting.depth > 2 && std::abs(resting.middle) < 1);
+
+        // Moved, it is the same one, at once and once it rests there.
+        QVERIFY(object->setProperty("aside", 30));
+        QVERIFY2(alike(seen(), resting, 30, 0.01), "while the slider moves");
+        QTest::qWait(600);
+        QVERIFY2(alike(seen(), resting, 30, 0.01), "once it rests");
+
+        // Cut there, it is the same to within a pixel of the small picture it
+        // is cut from (some 43 across).
+        const QPointer<QObject> last(solid());
+        QVERIFY(object->setProperty("solidRelief", QStringLiteral("auto")));
+        QTRY_VERIFY_WITH_TIMEOUT(solid() && solid() != last, 10000);
+        const QPointer<QObject> other(solid());
+        QVERIFY(object->setProperty("solidRelief", relief));
+        QTRY_VERIFY_WITH_TIMEOUT(solid() && solid() != other, 10000);
+        QTest::qWait(400);
+        QVERIFY2(alike(seen(), resting, 30, 0.1), "cut there");
+
+        // Moved in the moment between the drawing of its picture and the
+        // answer, it is cut from the picture as it lies there now.
+        const QPointer<QObject> third(solid());
+        QVERIFY(object->setProperty("solidRelief", QStringLiteral("auto")));
+        QTRY_VERIFY_WITH_TIMEOUT(solid() && solid() != third, 10000);
+        QTest::qWait(400);
+        bool moved = false;
+        connect(&window, &QQuickWindow::frameSwapped, object.get(), [&] {
+            if (!std::exchange(moved, true)) object->setProperty("aside", 0);
+        });
+        QVERIFY(object->setProperty("solidRelief", relief));
+        QTRY_VERIFY(moved);
+        QTest::qWait(1000);
+        QVERIFY2(alike(seen(), resting, 0, 0.1), "moved while its picture was taken");
+        QVERIFY(object->setProperty("aside", 30));
+
+        // Where on the picture its points lie: on the icon.
+        QImage worn;
+        if (in3D)
+        {
+            worn = drawn.scaled(64, 64, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        }
+        else
+        {
+            worn = QImage(QUrl(object->property("solidPictureUrl").toString()).toLocalFile());
+            QVERIFY(!worn.isNull());
+        }
+        const QRectF frame = object->property("solidPictureFrame").toRectF();
+        const auto mesh = solid()->mesh();
+        int on = 0, all = 0;
+        for (std::size_t v = 0; v < mesh->vertices.size(); v += IconObjectMesh::stride, ++all)
+        {
+            QPointF at(mesh->vertices[v + 6], 1 - mesh->vertices[v + 7]);
+            if (in3D) at = QPointF((at.x() - frame.x()) / frame.width(), (at.y() - frame.y()) / frame.height());
+            const QPoint point(int(std::floor(at.x() * worn.width())), int(std::floor(at.y() * worn.height())));
+            // (Its outline lies on the picture's own edge.)
+            const QRect near(point - QPoint(2, 2), QSize(5, 5));
+            bool found = false;
+            for (int y = near.top(); y <= near.bottom() && !found; ++y)
+                for (int x = near.left(); x <= near.right() && !found; ++x)
+                    found = worn.rect().contains(x, y) && qAlpha(worn.pixel(x, y)) > 128;
+            on += found;
+        }
+        QVERIFY2(on == all, qPrintable(QStringLiteral("%1 of %2 points").arg(on).arg(all)));
+    }
+
+    // Two panels of one program save the picture an icon's solid wears to one
+    // file: a panel reading it meanwhile keeps the whole one it began with.
+    void aSolidsPictureIsWrittenWhole()
+    {
+        QQmlEngine engine;
+        engine.addImportPath(QStringLiteral(ARCHDOCK_RENDERING_IMPORT_ROOT));
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import ArchDock.Rendering 1.0
+            IconScene { logicalSize: 48; solidOnFlat: true; solidDepth: 0.5; solidRelief: "block"; reducedMotion: true }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.resize(120, 60);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const QVariantMap values{{QStringLiteral("iconSource"),
+            QUrl::fromLocalFile(picture(QStringLiteral("shared.png"), QColor(20, 160, 90))).toString()}};
+        const auto shown = [&] {
+            auto *item = qobject_cast<QQuickItem *>(component.createWithInitialProperties(values, engine.rootContext()));
+            if (item)
+            {
+                item->setParent(&window);
+                item->setParentItem(window.contentItem());
+            }
+            return item;
+        };
+        auto *first = shown();
+        QVERIFY(first);
+        const auto taken = [](QQuickItem *icon) { return icon->property("solidPictureUrl").toString(); };
+        QTRY_VERIFY_WITH_TIMEOUT(!taken(first).isEmpty(), 5000);
+        QTest::qWait(300);
+        QFile reading(QUrl(taken(first)).toLocalFile());
+        QVERIFY(reading.open(QIODevice::ReadOnly));
+        const auto standing = [&reading] {
+            struct stat file = {};
+            return fstat(reading.handle(), &file) == 0 ? int(file.st_nlink) : -1;
+        };
+        QCOMPARE(standing(), 1);
+        auto *second = shown();
+        QVERIFY(second);
+        QTRY_COMPARE_WITH_TIMEOUT(taken(second), taken(first), 5000);
+        QCOMPARE(standing(), 0);
+        QVERIFY(!QImage::fromData(reading.readAll(), "PNG").isNull());
+        QVERIFY(!QImage(reading.fileName()).isNull());
     }
 
     // A picture cut into a solid (IconCutter) comes from the decorations'

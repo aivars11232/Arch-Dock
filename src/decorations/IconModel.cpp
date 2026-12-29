@@ -298,36 +298,6 @@ private:
     QPointer<QTimer> m_retry;
 };
 
-// The object laid in the frame: its picture's square (100 across, the
-// middle at 0) made the frame's rectangle within the scene's square, its
-// depth as wide as the frame, where on the picture each point lies made
-// where on the scene's square.
-std::shared_ptr<const ArchDock::IconObjectMesh> framed(const ArchDock::IconObjectMesh &object, const QRectF &frame)
-{
-    auto mesh = std::make_shared<ArchDock::IconObjectMesh>(object);
-    const float left = float(frame.x()), top = float(frame.y()), width = float(frame.width()),
-                height = float(frame.height());
-    QVector3D lowest(1e9f, 1e9f, 1e9f), highest(-1e9f, -1e9f, -1e9f);
-    for (std::size_t v = 0; v < mesh->vertices.size(); v += ArchDock::IconObjectMesh::stride)
-    {
-        float *p = &mesh->vertices[v];
-        p[0] = (left + (p[0] / 100 + 0.5f) * width - 0.5f) * 100;
-        p[1] = (0.5f - (top + (0.5f - p[1] / 100) * height)) * 100;
-        p[2] *= width;
-        p[6] = left + p[6] * width;
-        p[7] = 1 - (top + (1 - p[7]) * height);
-        for (int k = 0; k < 3; ++k)
-        {
-            lowest[k] = std::min(lowest[k], p[k]);
-            highest[k] = std::max(highest[k], p[k]);
-        }
-    }
-    mesh->minimum = lowest;
-    mesh->maximum = highest;
-    mesh->depth = object.depth * width;
-    return mesh;
-}
-
 } // namespace
 
 IconModel::IconModel(QObject *parent)
@@ -421,6 +391,12 @@ void IconModel::restart()
                     object = std::make_shared<const ArchDock::IconObjectMesh>(ArchDock::forDisplay(*loaded));
                     readObjects().keep(name, object);
                 }
+                else
+                {
+                    // A file that cannot be read any more (cut short as the
+                    // disk filled up) stands in the way of a new one.
+                    QFile::remove(objectFile(name));
+                }
             }
             if (!object)
             {
@@ -500,7 +476,7 @@ void IconModel::load(const QString &name, int generation)
 
 void IconModel::show(std::shared_ptr<const ArchDock::IconObjectMesh> object)
 {
-    m_mesh = object ? framed(*object, m_frame) : nullptr;
+    m_mesh = object ? std::make_shared<const ArchDock::IconObjectMesh>(ArchDock::framed(*object, m_frame)) : nullptr;
     emit modelled();
 }
 

@@ -228,10 +228,10 @@ TestCase {
         scene.parent = testCase
     }
 
-    // A 3D icon follows the way its picture is laid out: another size or place
-    // on its tile, or another icon size, and its solid and its picture are
-    // taken anew. A hover, which some icon styles answer by scaling the
-    // picture, takes nothing anew.
+    // A 3D icon follows the way its picture is laid out: another size on its
+    // tile, or another icon size, and its solid and its picture are taken anew.
+    // Another place on its tile moves the solid it has, and a hover, which some
+    // icon styles answer by scaling the picture, takes nothing anew.
     function test_solidFollowsItsPicturesLayout() {
         const style = styleWith({ states: [{ id: "normal", glyphOpacity: 1, glyphScale: 1 },
                                            { id: "hover", glyphOpacity: 1, glyphScale: 0.8 }] })
@@ -275,9 +275,15 @@ TestCase {
         compare(taken, 1, "one picture for the whole drag")
         scene.solidPictureUrlChanged.disconnect(count)
         picture = scene.solidPictureUrl
+        const layout = scene.solidLayout
+        const across = scene.solidSquare.x
+        const down = scene.solidSquare.y
         scene.tileSettings = ({ iconTileIconScale: 60, iconTileIconOffsetX: 10 })
-        tryVerify(() => scene.solidPictureUrl !== picture, 5000, "a picture moved on the tile")
-        picture = scene.solidPictureUrl
+        compare(scene.solidLayout, layout, "a picture moved on the tile is the same picture")
+        verify(scene.solidSquare.x > across + 0.02, "in another place")
+        fuzzyCompare(scene.solidSquare.y, down, 0.001)
+        wait(400)
+        compare(scene.solidPictureUrl, picture, "which is not taken anew")
         scene.logicalSize = 96
         tryVerify(() => scene.solidPictureUrl !== picture, 5000, "a larger icon")
 
@@ -304,21 +310,21 @@ TestCase {
         let answers = 0
         const count = function() { ++answers }
         scene.goingAway = true
-        scene.grabGlyph(count, Qt.size(32, 32))
+        scene.grabGlyph(32, count)
         verify(!scene.glyphGrabWaiting, "not even kept for later")
         scene.goingAway = false
         scene.pictureTakingAllowed = false
-        scene.grabGlyph(count, Qt.size(32, 32))
+        scene.grabGlyph(32, count)
         verify(scene.glyphGrabWaiting, "kept until the icon is whole")
         scene.glyphGrabWaiting = false
         scene.pictureTakingAllowed = true
-        scene.grabGlyph(count, Qt.size(32, 32))
+        scene.grabGlyph(32, count)
         // As when the icon goes before its picture comes.
         scene.pictureTakingAllowed = false
         wait(300)
         compare(answers, 0, "an answer after the icon went is dropped")
         scene.pictureTakingAllowed = true
-        scene.grabGlyph(count, Qt.size(32, 32))
+        scene.grabGlyph(32, count)
         tryVerify(() => answers === 1, 3000, "a whole icon in a shown window gets its picture")
     }
 
