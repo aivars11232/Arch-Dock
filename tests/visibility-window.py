@@ -6001,7 +6001,11 @@ def run_interaction_matrix(free_panel):
                     escape()
                     wait_for(lambda: not popup("bottom").get("visible"), f"{label}: list closed")
                     if edge == "bottom" and not magnified:
-                        # Opened by resting the pointer on the icon.
+                        # Opened by resting the pointer on the icon, once it
+                        # has left it: a list just closed stays closed under a
+                        # pointer that rests where it was.
+                        motion([320, 100])
+                        wait_for(lambda: not entry("bottom").get("hovered"), f"{label}: pointer off the icon")
                         current = entry("bottom")
                         motion(native_point(current["hostSize"], current["inputPoint"], edge="bottom",
                             current_target=lambda: (entry("bottom")["hostSize"], entry("bottom")["inputPoint"])))

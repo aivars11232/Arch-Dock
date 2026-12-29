@@ -2998,10 +2998,12 @@ Window {
 
         const artwork = String(artifactDraft.action || "").length > 0;
         if (!applyArtifact()) {
-            // A package that was refused would hold up every later Apply. The
-            // refusal is written into the panel, which is read again before
-            // the message is set: reading it later would take the message away.
-            const refusedImport = artifactDraft.action === "import";
+            // A package that was refused would hold up every later Apply; one
+            // that only could not be saved stays for another try. The refusal
+            // is written into the panel, which is read again before the
+            // message is set: reading it later would take the message away.
+            const refusedImport = artifactDraft.action === "import"
+                && panelRegistry.migrationDiagnostic.length === 0;
             if (refusedImport)
                 artifactDraft = {};
             const detail = String(panelRegistry.panelValue(selectedPanelId, "themeStatus") || qsTr("No details were returned."));

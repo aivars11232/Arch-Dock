@@ -216,8 +216,8 @@ PlasmoidItem {
     readonly property bool plasmaEditing: DockWindowPolicy.plasmaEditing(plasmaEditMode,
         plasmaPanel !== null && plasmaPanel.userConfiguring === true)
     readonly property real iconSize: Number(configuration.iconSize || 52)
-    // How large the place of an icon is, as LayoutEngine.metrics makes it: a free
-    // panel's by its layout's scale.
+    // How large the place of an icon is, as its layout makes it: a free panel's
+    // by the layout's scale.
     readonly property real baseCellSize: LayoutEngine.edgeCellSize(iconSize)
         * (freeSurface ? Math.max(16, iconSize * Number(configuration.layoutScale || 1)) / iconSize : 1)
     // Icons on stands, floating as holograms, or grown, swollen and hopping

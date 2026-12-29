@@ -426,7 +426,8 @@ Round twenty, corrected:
 - **The last bar switched off in the bars' edit mode** ends that mode. Profiles and
   presets were refused after it, as no bar was left to end it.
 - **A theme chosen after a package was picked for import** is what the panel wears; Apply
-  imported the package over it. A package that is refused is dropped from the draft.
+  imported the package over it. A package that is refused is dropped from the draft; one
+  that only could not be saved stays there for another try.
 - **A link on the desktop** (Home, Trash, a page) can be pinned to every panel. Edge
   panels refused it, as it starts no application.
 - **A holographic panel** and one with `Panel glow` show the look's own halo whole
