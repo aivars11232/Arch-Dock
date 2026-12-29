@@ -24,8 +24,9 @@ View3D {
     readonly property bool reflections: icon ? icon.showReflection === true : true
     readonly property bool hologram: icon ? icon.hologramDrawn === true : false
     readonly property var hologramColours: icon ? icon.hologramColours || ({}) : ({})
-    // The view's size in icons.
-    readonly property real frame: icon && icon.logicalSize > 0 ? Math.max(1, width / icon.logicalSize) : 1
+    // The view's size in the squares the icon's picture was taken from.
+    readonly property real frame: icon && icon.logicalSize > 0
+        ? Math.max(1, width / (icon.logicalSize * icon.glyphRoom)) : 1
     // How many of its pixels lie where one does on a screen that is not
     // scaled: the light of an object made of light is as strong on any.
     property real finerPixels: Math.max(1, Number(root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio) || 1)

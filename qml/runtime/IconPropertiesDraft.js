@@ -97,6 +97,11 @@ function isDirty(snapshot, values) {
         !== canonicalOverride(overrideFromEditor(snapshot, values));
 }
 
+// Whether two readings of an icon hold the same settings of its own.
+function sameOverride(snapshot, other) {
+    return canonicalOverride(snapshotOverride(snapshot)) === canonicalOverride(snapshotOverride(other));
+}
+
 function isEmpty(overrideValues) {
     return overrideValues === null || overrideValues === undefined
         || Object.keys(overrideValues).length === 0;

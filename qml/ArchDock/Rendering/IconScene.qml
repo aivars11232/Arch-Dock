@@ -526,7 +526,7 @@ Item {
             solidPictureUrl = ""
             return
         }
-        const pixels = Math.max(64, Math.min(512, Math.ceil(logicalSize * Math.max(1, Screen.devicePixelRatio) * 2)))
+        const pixels = Math.max(64, Math.min(512, Math.ceil(logicalSize * glyphRoom * Math.max(1, Screen.devicePixelRatio) * 2)))
         const folder = String(StandardPaths.writableLocation(StandardPaths.RuntimeLocation)).replace(/^file:\/\//, "")
         // Named by all that decides what the picture shows, and by the
         // program: panels, bars and Panel Studio keep their pictures in one
@@ -639,9 +639,24 @@ Item {
             // (Its object may be about to come: nothing is cut meanwhile.)
             if (solidRelief !== "modelled" || !solidModel.looking)
                 grabGlyph(function(result) { solidCutter.ask(result.image, root.solidRelief, !root.bubbleTile) },
-                          Qt.size(64, 64))
+                          Qt.size(Math.round(64 * glyphRoom), Math.round(64 * glyphRoom)))
         }
         refreshSolidPicture()
+    }
+    // How much larger than the icon's place its glyph layer is: 1, or as much
+    // more as a picture enlarged or moved on its tile reaches out of that
+    // place. What is drawn from the layer - on a 3D panel, as a solid, as a
+    // hologram - shows it on a square as much larger, so the icon is never
+    // cut off. The largest of the style's states counts, the pointer's too:
+    // a solid is not cut anew for it.
+    readonly property real glyphRoom: {
+        const onTile = tileRenderingEnabled ? tileValue("iconTileIconScale", 100, 25, 150) / 100 : 1
+        const half = onTile * (resolvedIconStyle.valid
+            ? IconStyleResolver.largestGlyphScale(effectiveIconStyleDefinition) : 1) / 2
+        const aside = Math.abs(tileRenderingEnabled ? tileValue("iconTileIconOffsetX", 0, -40, 40) : 0)
+        const above = Math.abs(tileRenderingEnabled ? tileValue("iconTileIconOffsetY", 0, -40, 40) : 0)
+        return Math.max(1, 2 * Math.max(glyph.width * half + aside, glyph.height * half + above)
+            / Math.max(1, logicalSize))
     }
     // Where the icon's own picture lies in the glyph layer the 3D scenes
     // draw from (0 to 1 across and down): the object is laid there.
@@ -705,8 +720,8 @@ Item {
         // of a tilted platform stays crisp, and with its smaller versions one
         // on the far side stays smooth.
         mipmap: root.meshVisualActive
-        textureSize: Qt.size(Math.min(1024, Math.max(1, root.logicalSize * 4)),
-                             Math.min(1024, Math.max(1, root.logicalSize * 4)))
+        textureSize: Qt.size(Math.min(1024, Math.max(1, root.logicalSize * root.glyphRoom * 4)),
+                             Math.min(1024, Math.max(1, root.logicalSize * root.glyphRoom * 4)))
     }
     ShaderEffectSource {
         id: tileTexture
@@ -1590,7 +1605,10 @@ Item {
             id: glyphLayer
 
             objectName: "icon-layer-glyph"
-            anchors.fill: parent
+            anchors.centerIn: parent
+            anchors.alignWhenCentered: false
+            width: parent.width * root.glyphRoom
+            height: parent.height * root.glyphRoom
             // The icon's glow: light round its picture (Icons > Glow). A 3D
             // panel draws its own round the picture it shows; a solid on a
             // flat panel wears it round the solid.
@@ -1690,7 +1708,10 @@ Item {
             IconStyle2D {
                 id: styleReflection
 
-                anchors.fill: parent
+                anchors.centerIn: parent
+                anchors.alignWhenCentered: false
+                width: root.logicalSize
+                height: root.logicalSize
                 styleDefinition: root.effectiveIconStyleDefinition
                 resolvedStyle: root.resolvedIconStyle
                 role: "reflection"
@@ -1707,7 +1728,10 @@ Item {
                 id: glyphHighlight
 
                 objectName: "icon-layer-glyph-highlight"
-                anchors.fill: parent
+                anchors.centerIn: parent
+                anchors.alignWhenCentered: false
+                width: root.logicalSize
+                height: root.logicalSize
                 // A solid turns in its own light.
                 visible: root.glyphTurnActive && !root.flatSolidShown
                 opacity: Math.min(0.42, Math.abs(
@@ -1738,7 +1762,10 @@ Item {
             id: solidLayer
 
             objectName: "icon-layer-solid"
-            anchors.fill: parent
+            anchors.centerIn: parent
+            anchors.alignWhenCentered: false
+            width: glyphLayer.width
+            height: glyphLayer.height
             visible: root.flatSolidShown
             layer.enabled: root.iconGlowActive && root.flatSolidShown
             layer.effect: root.shaded ? iconGlowEffect : null
@@ -1770,7 +1797,7 @@ Item {
                 anchors.fill: parent
                 // A hologram's view is larger than the icon, to hold its
                 // glow round it.
-                anchors.margins: root.hologramDrawn ? -0.3 * root.logicalSize : 0
+                anchors.margins: root.hologramDrawn ? -0.3 * solidLayer.width : 0
                 active: root.flatSolidWanted && !root.solidViewHeld
                 source: Qt.resolvedUrl("optional3d/IconSolidView.qml")
                 onLoaded: item.icon = root
@@ -1786,7 +1813,10 @@ Item {
             id: hologramBody
 
             objectName: "icon-hologram"
-            anchors.fill: parent
+            anchors.centerIn: parent
+            anchors.alignWhenCentered: false
+            width: glyphLayer.width
+            height: glyphLayer.height
             // A 3D icon's hologram is its solid, drawn as light above.
             visible: root.hologramDrawn && !root.flatSolidShown
             opacity: root.resolvedGlyphMotion.opacity
@@ -2045,7 +2075,7 @@ Item {
         id: hologramSource
 
         readonly property int pixels: Math.max(16, Math.min(512,
-            Math.ceil(root.logicalSize * Math.max(1, Screen.devicePixelRatio))))
+            Math.ceil(root.logicalSize * root.glyphRoom * Math.max(1, Screen.devicePixelRatio))))
         sourceItem: root.hologramDrawn && root.shaded ? glyphLayer : null
         hideSource: root.hologramDrawn
         live: true

@@ -7,7 +7,6 @@
 #include <KFileItem>
 #include <KIO/OpenUrlJob>
 #include <QDateTime>
-#include <QDir>
 #include <QDirListing>
 #include <QFileInfo>
 #include <QList>
@@ -25,6 +24,13 @@ const QLatin1String childPrefix("folder-child:");
 QString childAddress(const QString &path)
 {
     return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+}
+
+// The file `name` in the folder `root`. (QDir takes a name that begins with
+// a colon for a path of its own.)
+QFileInfo fileIn(const QString &root, const QString &name)
+{
+    return QFileInfo(root.endsWith(QLatin1Char('/')) ? root + name : root + QLatin1Char('/') + name);
 }
 
 // The folder's own path, or, where it cannot be read, why not.
@@ -201,12 +207,11 @@ QVariantMap FolderContentModel::snapshot(const QUrl &folderUrl, const FolderOrde
     NetworkDrives::instance().askInside(folder.root);
     bool truncated = false;
     const QStringList names = firstNames(folder.root, order, EntryLimit, &truncated);
-    const QDir root(folder.root);
     const QMimeDatabase mimeDatabase;
     QVariantList entries;
     entries.reserve(names.size());
     for (const QString &name : names)
-        entries.append(childEntry(QFileInfo(root.filePath(name)), mimeDatabase));
+        entries.append(childEntry(fileIn(folder.root, name), mimeDatabase));
 
     const ReadableFolder after = readableFolder(folderUrl);
     if (!after.errorCode.isEmpty() || after.root != folder.root)
@@ -233,7 +238,7 @@ QUrl FolderContentModel::resolveChild(const QUrl &folderUrl, const QString &chil
         // The child itself, wherever it stands in the folder's order: one of
         // the names the folder lists, by the address the list gives it.
         const QUrl url = QUrl::fromEncoded(childId.mid(childPrefix.size()).toUtf8());
-        const QFileInfo file(QDir(folder.root).filePath(QFileInfo(url.toLocalFile()).fileName()));
+        const QFileInfo file = fileIn(folder.root, QFileInfo(url.toLocalFile()).fileName());
         const bool asked = childId == childPrefix + childAddress(file.absoluteFilePath())
             && !file.fileName().isEmpty();
         // This mounts the drive of an automount point.

@@ -5268,6 +5268,34 @@ void RendererCapabilityTest::tileBubblesPlacementAndOrbitRenderUnderRhi()
     QTRY_VERIFY(widest(plainValue(bubble->property("meshData")).toMap()) > 1.6);
     QVERIFY(qAbs(deepest(plainValue(bubble->property("meshData")).toMap())
         - widest(plainValue(bubble->property("meshData")).toMap())) < 0.01);
+    // Its picture, 72 % of its place, is now 108 % of it: whole, on a square
+    // as much larger.
+    auto *pictureSquare = renderer->findChild<QObject *>("mesh-glyph-0"); QVERIFY(pictureSquare);
+    QTRY_VERIFY2(pictureSquare->property("scale").value<QVector3D>().x() * 100 > 1.07 * 52,
+                 qPrintable(QString::number(pictureSquare->property("scale").value<QVector3D>().x() * 100)));
+    // Bubbles wider than their icons' places, past the panel's own box, are
+    // whole in the view: nothing of them lies on its edge.
+    QVariantMap wide = values;
+    wide.insert("iconShape", "diamond"); wide.insert("iconSize", 96.0); wide.insert("layoutRadius", 150.0);
+    scene->setProperty("tileValues", wide);
+    QTRY_VERIFY2(renderer->property("overflowX").toDouble() > 0,
+                 qPrintable(QString::number(renderer->property("overflowX").toDouble())));
+    const auto onEdge = [](const QImage &image) {
+        int count = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (const int x : {0, image.width() - 1})
+                if (image.pixelColor(x, y).alpha() > 12) ++count;
+        return count;
+    };
+    const auto wholeView = [&view]() {
+        const auto grab = view->grabToImage();
+        QSignalSpy ready(grab.get(), &QQuickItemGrabResult::ready);
+        return ready.wait(5000) ? grab->image() : QImage{};
+    };
+    QTRY_VERIFY(onEdge(capture("bubbles-past-the-panel")) > 0);
+    const QImage whole = wholeView();
+    QVERIFY(whole.width() > scene->width() + 2);
+    QCOMPARE(onEdge(whole), 0);
     values.remove("iconTileIconScale");
     // So does one drawn larger in its place (Icons > Appearance).
     const auto bubbleWidth = [&]() { return widest(plainValue(bubble->property("meshData")).toMap()); };

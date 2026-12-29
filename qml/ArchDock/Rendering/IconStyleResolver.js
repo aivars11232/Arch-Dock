@@ -137,6 +137,13 @@ function normalizedState(styleDefinition, requestedState) {
     };
 }
 
+// The largest an icon's picture is drawn in any of the style's states.
+function largestGlyphScale(styleDefinition) {
+    const states = arrayValue(objectValue(styleDefinition).states);
+    return states.length === 0 ? 1
+        : Math.max(...states.map(state => normalizedState(styleDefinition, String(state.id || "")).glyphScale));
+}
+
 function normalizedInset(styleDefinition) {
     const source = objectValue(objectValue(styleDefinition).safeGlyphInset);
     return {

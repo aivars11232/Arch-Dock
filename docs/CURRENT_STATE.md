@@ -252,8 +252,26 @@ Round twelve, corrected:
 - **A panel Plasma moves to another screen** is brought back to its own, asked once
   for each place (`onAnotherScreen`).
 - **More files dropped on a small panel than fit** went without a word; the notice
-  stands beside the panel, and says how many were taken.
+  stands beside the panel, and says how many more fit and that none was added.
 - **The names in an opened folder** stay on the screen.
+
+Round thirteen, corrected:
+
+- **Icons larger than 100 % on their tiles, or moved there**, were cut off square
+  on 3D panels, as 3D icons and as holograms: they were drawn into a layer as large
+  as the icon. The layer now has room for what the settings and the icon style can
+  make of the glyph (`IconScene.glyphRoom`); at 100 % nothing changes.
+- **A glass bubble wider than its icon's place** counts in a 3D view's room, so that
+  large bubbles are whole at the panel's sides (`PanelScene3D.updateOverflow`).
+- **An imported picture one or two pixels wide** no longer keeps the relief of the
+  picture before it.
+- **An own preset saved from a panel with an imported picture** keeps the rest of
+  the look. The picture belongs to its panel, and the notice says that it stays there.
+- **Icon Properties** sends a change once more with the panel's new revision when
+  something else on the panel changed meanwhile; it was refused until the window
+  was closed. A change to the same icon from elsewhere is still not overwritten.
+- **Files and folders whose names begin with ":"** open. Qt read such a name as one
+  of its own resources.
 
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 

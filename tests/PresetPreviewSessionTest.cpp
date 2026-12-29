@@ -38,7 +38,32 @@ private slots:
     void aPanelWithMuchOnItCanBeTried();
     void sessionSceneEditDraftsCommitsAndRecovers();
     void anEdgeChangedInATrialTurnsThePresetsSize();
+    void anImportedPictureStaysWithItsPanel();
 };
+
+// A preset saved on a panel that wears an imported picture names that look,
+// not the picture: a panel without one keeps its own look.
+void PresetPreviewSessionTest::anImportedPictureStaysWithItsPanel()
+{
+    auto panel = PanelPresetDefinition::fromVariantMap(PresetTestSupport::panelPresetMap());
+    QVERIFY(panel);
+    panel->panel.configuration.surface.appearance = QStringLiteral("picture");
+    const QString file = QStringLiteral("file:///usr/share/pictures/stone.png");
+    const auto applied = [&](const QString &appearance, const QString &picture, const QVariantMap &trial = {}) {
+        auto before = PanelDefinition::defaults(QStringLiteral("bottom"), QStringLiteral("Bottom"),
+                                                QStringLiteral("bottom"), true);
+        before.surface.appearance = appearance;
+        before.surface.picture = picture;
+        const auto draft = PresetApplication::preparePanel(before.normalized(), {}, *panel, trial, {});
+        return draft ? draft->candidatePanel.surface.appearance : QStringLiteral("refused");
+    };
+    QCOMPARE(applied(QStringLiteral("river"), {}), QStringLiteral("river"));
+    QCOMPARE(applied(QStringLiteral("picture"), {}), QStringLiteral("glass"));
+    QCOMPARE(applied(QStringLiteral("river"), file), QStringLiteral("picture"));
+    QCOMPARE(applied(QStringLiteral("river"), {}, {{QStringLiteral("panelPicture"), file}}), QStringLiteral("picture"));
+    QCOMPARE(applied(QStringLiteral("river"), {}, {{QStringLiteral("appearance"), QStringLiteral("magma")}}),
+             QStringLiteral("magma"));
+}
 
 void PresetPreviewSessionTest::panelPreparationPreservesIndependentIcons()
 {

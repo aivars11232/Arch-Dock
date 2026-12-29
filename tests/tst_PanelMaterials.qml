@@ -177,6 +177,23 @@ TestCase {
         }
     }
 
+    // A picture too narrow for a relief takes the one before it off.
+    function test_aNarrowPictureTakesOffTheReliefBefore() {
+        const definition = { layout: "circular", layoutRadius: 300, iconSize: 52,
+            appearance: "picture", panelPicture: String(Qt.resolvedUrl("fixtures/pictures/red-blue.png")), opacity: 1,
+            rendererTier: "procedural2d", panelPictureDepth: 0.8 }
+        const scene = createTemporaryObject(sceneComponent, captureWindow.contentItem, { panelDefinition: definition })
+        verify(scene)
+        verify(waitForRendering(scene))
+        const surface = scene.visualPanel
+        tryVerify(function() { return surface.shadedData !== null }, 5000)
+        const strip = String(Qt.resolvedUrl("fixtures/pictures/tall-strip.svg"))
+        scene.panelDefinition = Object.assign({}, definition, { panelPicture: strip })
+        tryCompare(surface, "picture", strip)
+        tryVerify(function() { return surface.tileWidth < 3 }, 5000)
+        tryVerify(function() { return surface.shadedData === null }, 5000, "the relief before is gone")
+    }
+
     function differs(a, b) {
         for (let y = 0; y < a.height; y += 3)
             for (let x = 0; x < a.width; x += 3)

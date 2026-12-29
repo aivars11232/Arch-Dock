@@ -3250,7 +3250,7 @@ Window {
             loadAuditionEditor();
         } else if (action === "save-custom") {
             presetNoticeText = auditionKind === "panel"
-                ? qsTr("Saved: size, layout, base look, icons and motion. A decoration and the bar, glow and 3D settings are not part of a preset; Apply keeps them on this panel. The desktop preview is still active.")
+                ? qsTr("Saved: size, layout, base look, icons and motion. A decoration, an imported picture and the bar, glow and 3D settings are not part of a preset; Apply keeps them on this panel. The desktop preview is still active.")
                 : qsTr("Saved a reusable custom preset. The desktop preview is still active.");
             presetNoticeIsError = false;
         }

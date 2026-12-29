@@ -1517,7 +1517,7 @@ Item {
         // before the tile, the volume's back on it; a hologram's volume
         // stands half as far forward), at the size it is drawn in its bubble.
         const middle = 0.02 + 0.02 * (mesh ? Number(mesh.depth || 0) : 0) * stretch
-            * (root.iconHologram.on ? 0.5 : 1) * bubbleIconShare(shape)
+            * (root.iconHologram.on ? 0.5 : 1) * bubbleIconShare(shape) * (visual ? visual.glyphRoom : 1)
         return { diameter: diameter, height: height, middle: middle }
     }
     // The bubble over an icon's tile: the tile's outline risen as a dome
@@ -1544,8 +1544,10 @@ Item {
             // A slider dragged through many sizes keeps only the latest.
             const keys = Object.keys(bubbleCache)
             if (keys.length >= 32) keys.forEach(function(old) { delete bubbleCache[old] })
-            bubbleCache[key] = PlatformGeometry.bubble({shape: shape,
+            const mesh = PlatformGeometry.bubble({shape: shape,
                 height: Number(height.toFixed(4)), diameter: Number(diameter.toFixed(4))})
+            mesh.box = meshBox(mesh)
+            bubbleCache[key] = mesh
         }
         return bubbleCache[key]
     }
@@ -2697,7 +2699,8 @@ Item {
     // How far the drawn scene reaches out of the panel's box, measured on the
     // corners of the platform and its parts, or on the decoration in its
     // place, of every icon's picture with its magnification and motion, of
-    // every stand, and of the handles while editing, as the camera sees them
+    // the glass bubble round it, of every stand, and of the handles while
+    // editing, as the camera sees them
     // now.
     function updateOverflow() {
         if (!rendererReady || width <= 0 || height <= 0) return
@@ -2745,6 +2748,7 @@ Item {
             const node = worldEntries.objectAt(index)
             if (!node || !node.visible) continue
             takeBox(node.glyphModel, pictureBox)
+            takeBox(node.bubbleShell, node.bubbleBox)
             if (pedestalDrawn)
                 takeBox(pedestalOnPanel ? node.standOnPanel : node.standFacing, pedestalBox)
         }
@@ -4001,6 +4005,10 @@ Item {
                 readonly property var tileMesh: root.tileMeshFor(visual)
                 readonly property var tileMaterial: root.tileMaterial(visual)
                 readonly property var bubbleMesh: root.bubbleMeshFor(visual)
+                // The bubble's box with its outline, in its own units.
+                readonly property var bubbleBox: bubbleMesh ? bubbleMesh.box.map(v => v
+                    * (1 + 2 * bubbleOutlineWidth / Math.max(1, size))) : null
+                onBubbleBoxChanged: root.hitTestsChanged()
                 readonly property var bubbleMaterial: root.bubbleMaterial(visual)
                 // Where the bubble's middle lies: the icon's own middle, in
                 // the tile's frame.
@@ -4016,6 +4024,9 @@ Item {
                 readonly property bool facesViewer: tileShown && bubbleMesh !== null
                 readonly property real iconShare: facesViewer && visual
                     ? root.bubbleIconShare(visual.resolvedIconStyle.iconShape) : 1
+                // The square its picture is drawn on, as a share of its place:
+                // larger where the picture reaches out of it.
+                readonly property real pictureShare: iconShare * (visual ? visual.glyphRoom : 1)
                 // The camera stands close to a panel, a long edge panel most of
                 // all, so an icon away from the view's middle would show its side
                 // - its glass bubble's, a 3D icon's, a 3D hologram's - and look as
@@ -4122,6 +4133,7 @@ Item {
                     return [point[0] * root.shownScaleX, point[1] * root.shownScaleY, point[2]]
                 }
                 property alias glyphModel: glyphModel
+                property alias bubbleShell: bubbleShell
                 property alias glyphTexture: glyphTexture
                 property alias restPicture: restPicture
                 property alias inputAnchor: inputAnchor
@@ -4976,10 +4988,10 @@ Item {
                                 + root.number(entryNode.glyphMotion, "rotateZ", 0), 0)
                             // In a bubble at the share it is drawn at there; its
                             // solid, glows and mirror image take their size from it.
-                            scale: Qt.vector3d(entryNode.size / 100 * entryNode.iconShare
+                            scale: Qt.vector3d(entryNode.size / 100 * entryNode.pictureShare
                                     * root.number(entryNode.glyphMotion, "scale", 1)
                                     * root.number(entryNode.glyphMotion, "scaleX", 1),
-                                entryNode.size / 100 * entryNode.iconShare * root.number(entryNode.glyphMotion, "scale", 1)
+                                entryNode.size / 100 * entryNode.pictureShare * root.number(entryNode.glyphMotion, "scale", 1)
                                     * root.number(entryNode.glyphMotion, "scaleY", 1), 1)
                             // The picture's own opacity, which its solid, its glow
                             // and its mirror image share.

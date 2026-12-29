@@ -570,6 +570,34 @@ TestCase {
         verify(scene.tileGlowActive, "a plain tile glows")
     }
 
+    // An icon made larger or moved on its tile lies whole in the layer that a
+    // 3D panel, a solid and a hologram take its picture from, in its place.
+    function test_anEnlargedIconLiesWholeInItsLayer_data() {
+        return [{ tag: "as usual", tile: {}, grows: false },
+                { tag: "smaller", tile: { iconTileIconScale: 60 }, grows: false },
+                { tag: "at 150 %", tile: { iconTileIconScale: 150 }, grows: true },
+                { tag: "moved", tile: { iconTileIconOffsetX: 20, iconTileIconOffsetY: -14 }, grows: true },
+                { tag: "at 150 % and moved", tile: { iconTileIconScale: 150, iconTileIconOffsetY: 24 }, grows: true }]
+    }
+    function test_anEnlargedIconLiesWholeInItsLayer(row) {
+        const scene = createScene({ tileSettings: Object.assign({ iconTileMode: "custom", iconTilesEnabled: true }, row.tile) })
+        verify(scene.tileRenderingEnabled)
+        const frame = scene.solidPictureFrame, layer = scene.glyphLayerItem, glyph = scene.glyphItem
+        verify(frame.x > -0.001 && frame.y > -0.001 && frame.x + frame.width < 1.001 && frame.y + frame.height < 1.001,
+               "the picture in the layer: " + frame)
+        compare(layer.width > scene.logicalSize + 0.01, row.grows)
+        compare(layer.height, layer.width)
+        fuzzyCompare(frame.width * layer.width, glyph.width * glyph.scale, 0.01)
+        // The layer's middle stays the middle of the icon's place, and the
+        // picture where its offsets put it.
+        const middle = layer.mapToItem(scene.visualLayerItem, layer.width / 2, layer.height / 2)
+        fuzzyCompare(middle.x, scene.logicalSize / 2, 0.01)
+        fuzzyCompare(middle.y, scene.logicalSize / 2, 0.01)
+        const picture = glyph.mapToItem(scene.visualLayerItem, glyph.width / 2, glyph.height / 2)
+        fuzzyCompare(picture.x, scene.logicalSize / 2 + (row.tile.iconTileIconOffsetX || 0), 0.01)
+        fuzzyCompare(picture.y, scene.logicalSize / 2 + (row.tile.iconTileIconOffsetY || 0), 0.01)
+    }
+
     // The looks whose texture does not meet itself at its edges: a stand
     // wears the middle of it, never four corners of it round its own middle.
     function test_noJoinRunsAcrossAStand_data() {

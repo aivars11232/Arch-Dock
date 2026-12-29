@@ -1029,7 +1029,7 @@ Item {
         onPaint: {
             const context = getContext("2d")
             context.reset()
-            if (!root.reliefWanted || !isImageLoaded(root.materialSource) || width < 3 || height < 3)
+            if (!root.reliefWanted || !isImageLoaded(root.materialSource))
                 return
             // To its last whole pixel, so that no edge of it is half there.
             const long = Math.round(width * ratio), high = Math.round(height * ratio)

@@ -132,6 +132,32 @@ Item {
                                    || qsTr("The icon override could not be saved."))
     }
 
+    // Sends the change (`send`, given the panel's revision), and once more
+    // where only other things on the panel changed since the editor opened: what
+    // was entered here still fits the icon then. The icon's own settings
+    // changed elsewhere stay a conflict.
+    function transact(send) {
+        const attempt = function(revision) {
+            try {
+                return send(revision)
+            } catch (error) {
+                return {
+                    success: false,
+                    status: "persistence-failed",
+                    errorCode: "transaction-exception",
+                    errorMessage: String(error)
+                }
+            }
+        }
+        const result = attempt(Number(editorSnapshot.revision))
+        if (!IconPropertiesDraft.transactionConflict(result))
+            return result
+        const now = transactionController.iconOverrideSnapshotForIdentity(
+            String(editorSnapshot.panelId), String(editorSnapshot.entryIdentity))
+        return now && now.success === true && IconPropertiesDraft.sameOverride(editorSnapshot, now)
+            ? attempt(Number(now.revision)) : result
+    }
+
     function applyDraft() {
         if (!canApply)
             return false
@@ -140,29 +166,11 @@ Item {
         draftErrorCode = ""
         draftErrorMessage = ""
         transactionRequestCount += 1
-        let result
-        try {
-            if (IconPropertiesDraft.isEmpty(currentOverride)) {
-                result = transactionController.resetIconOverrideTransaction(
-                    String(editorSnapshot.panelId),
-                    Number(editorSnapshot.revision),
-                    String(editorSnapshot.entryIdentity))
-            } else {
-                result = transactionController.applyIconOverrideTransaction(
-                    String(editorSnapshot.panelId),
-                    Number(editorSnapshot.revision),
-                    String(editorSnapshot.entryIdentity),
-                    currentOverride)
-            }
-        } catch (error) {
-            result = {
-                success: false,
-                status: "persistence-failed",
-                errorCode: "transaction-exception",
-                errorMessage: String(error)
-            }
-        }
-        finishTransaction(result, "apply")
+        const panelId = String(editorSnapshot.panelId), identity = String(editorSnapshot.entryIdentity)
+        const values = currentOverride
+        finishTransaction(transact(revision => IconPropertiesDraft.isEmpty(values)
+            ? transactionController.resetIconOverrideTransaction(panelId, revision, identity)
+            : transactionController.applyIconOverrideTransaction(panelId, revision, identity, values)), "apply")
         return true
     }
 
@@ -174,21 +182,8 @@ Item {
         draftErrorCode = ""
         draftErrorMessage = ""
         transactionRequestCount += 1
-        let result
-        try {
-            result = transactionController.resetIconOverrideTransaction(
-                String(editorSnapshot.panelId),
-                Number(editorSnapshot.revision),
-                String(editorSnapshot.entryIdentity))
-        } catch (error) {
-            result = {
-                success: false,
-                status: "persistence-failed",
-                errorCode: "transaction-exception",
-                errorMessage: String(error)
-            }
-        }
-        finishTransaction(result, "reset")
+        finishTransaction(transact(revision => transactionController.resetIconOverrideTransaction(
+            String(editorSnapshot.panelId), revision, String(editorSnapshot.entryIdentity))), "reset")
         return true
     }
 

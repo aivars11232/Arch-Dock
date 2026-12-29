@@ -77,6 +77,16 @@ std::optional<PanelSettingsTransactionDraft> PresetApplication::preparePanel(
     // sets them too (PanelEdgeSize.h).
     QVariantMap changes = customizations;
     keepThicknessAcrossEdges(values, &changes);
+    // An imported picture stays with its panel: a preset made there names the
+    // look alone. A panel without a picture would wear a bare grey band, so
+    // it keeps its own look.
+    const QString appearance = QStringLiteral("appearance"), picture = QStringLiteral("picture");
+    if (values.value(appearance).toString() == picture && snapshot.surface.picture.isEmpty() &&
+        changes.value(QStringLiteral("panelPicture")).toString().isEmpty())
+    {
+        const QString own = snapshot.surface.appearance;
+        values.insert(appearance, own.isEmpty() || own == picture ? QStringLiteral("glass") : own);
+    }
     values.insert(changes);
     auto result = prepare(snapshot, globals, values, errorCode);
     if (!result) return std::nullopt;

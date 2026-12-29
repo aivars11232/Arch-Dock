@@ -146,6 +146,30 @@ private slots:
         QCOMPARE(error, QStringLiteral("child-not-listed"));
     }
 
+    // A file or folder whose name begins with a colon opens like any other.
+    void aNameThatBeginsWithAColonOpens()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString file = directory.path() + QStringLiteral("/:notes.txt");
+        const QString folder = directory.path() + QStringLiteral("/:more");
+        QVERIFY(writeFile(file));
+        QVERIFY(QDir().mkdir(folder));
+        const auto url = QUrl::fromLocalFile(directory.path());
+        const auto rows = FolderContentModel::snapshot(url).value("entries").toList();
+        QCOMPARE(rows.size(), 2);
+        QVERIFY(rows.first().toMap().value("isDirectory").toBool());
+        for (const auto &row : rows)
+        {
+            const QString path = row.toMap().value("isDirectory").toBool() ? folder : file;
+            QVERIFY2(row.toMap().value("selectable").toBool(), qPrintable(path));
+            QString error;
+            QCOMPARE(FolderContentModel::resolveChild(url, row.toMap().value("id").toString(), &error),
+                     QUrl::fromLocalFile(path));
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+        }
+    }
+
     void blocksUnsafeChildrenAndRevalidatesReplacements()
     {
         QTemporaryDir directory;

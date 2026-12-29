@@ -18,6 +18,13 @@ TestCase {
         id: transactionController
 
         property var calls: []
+        // Answers before `nextResult`, and the icon as it is read again.
+        property var results: []
+        property var snapshotNow: ({ success: false, status: "unavailable" })
+
+        function iconOverrideSnapshotForIdentity(panelId, entryIdentity) {
+            return snapshotNow
+        }
         property var nextResult: ({
             success: true,
             status: "succeeded",
@@ -33,7 +40,7 @@ TestCase {
                 entryIdentity: entryIdentity,
                 values: values
             })
-            return nextResult
+            return results.length > 0 ? results.shift() : nextResult
         }
 
         function resetIconOverrideTransaction(panelId, revision,
@@ -44,7 +51,7 @@ TestCase {
                 revision: revision,
                 entryIdentity: entryIdentity
             })
-            return nextResult
+            return results.length > 0 ? results.shift() : nextResult
         }
     }
 
@@ -102,6 +109,8 @@ TestCase {
     function init() {
         closeReasons = []
         transactionController.calls = []
+        transactionController.results = []
+        transactionController.snapshotNow = { success: false, status: "unavailable" }
         transactionController.nextResult = {
             success: true,
             status: "succeeded",
@@ -229,6 +238,39 @@ TestCase {
         compare(editor.draftStatus, "conflict")
         compare(editor.draftErrorCode, "stale-revision")
         compare(editor.draftErrorMessage, "The panel changed elsewhere.")
+    }
+
+    // Something else on the panel changed while the editor was open: the icon
+    // is as it was, so what was entered is saved. Changed itself, it is not.
+    function test_aChangeElsewhereOnThePanelDoesNotRefuseTheIcon_data() {
+        return [{ tag: "apply", method: "apply", own: false },
+                { tag: "reset", method: "reset", own: false },
+                { tag: "the icon itself changed", method: "apply", own: true }]
+    }
+    function test_aChangeElsewhereOnThePanelDoesNotRefuseTheIcon(row) {
+        const stale = { success: false, status: "revision-conflict", errorCode: "stale-revision",
+                        errorMessage: "The panel changed elsewhere." }
+        transactionController.results = [stale]
+        transactionController.snapshotNow = Object.assign(
+            snapshot({ customLabel: row.own ? "Another label" : "Stored label" }), { revision: 21 })
+        const editor = createEditor({ customLabel: "Stored label" })
+        if (row.method === "apply") {
+            verify(editor.setCustomLabel("My label"))
+            verify(editor.applyDraft())
+        } else {
+            verify(editor.resetOverride())
+        }
+        const calls = transactionController.calls
+        compare(calls.length, row.own ? 1 : 2)
+        compare(calls[0].revision, 17)
+        compare(editor.draftStatus, row.own ? "conflict" : "succeeded")
+        compare(closeReasons, row.own ? [] : [row.method])
+        if (row.own) {
+            compare(editor.customLabel, "My label")
+        } else {
+            compare(calls[1].revision, 21)
+            compare(calls[1].method, row.method)
+        }
     }
 
     // The labels under `item` that show `text`.
