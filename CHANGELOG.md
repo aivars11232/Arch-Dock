@@ -1,5 +1,227 @@
 # Changelog
 
+## 0.1.1-61 — 2026-12-29
+
+An application's icon shows its windows as Plasma does, all of Arch Dock's
+movement can be switched off in Panel Studio, icons can be made larger or
+smaller in their places, three decorations made of light are better in 3D, and
+a long search for faults put right what is listed below.
+
+**What is new**
+
+- **Pictures of an application's windows.** Point at a running application and
+  the list shows a live picture of each window, as large and laid out as in
+  Plasma's own task manager. Each has its close button.
+- **"Turn off all animations"** in Panel Studio, Panels > Animations: looks,
+  icons, buttons and folders of every panel stand still or change at once.
+- **Laser Gate's beams in any colour in 3D**: Light colour and Light finish,
+  Rainbow too. Without a choice they are as bright and white as before.
+- **"Icon size in its place"** (Icons > Appearance) makes the icons larger or
+  smaller while the panel stays as it is: from a quarter of their place up to all
+  of it (120 %). It was "Logo size" and ended at 100 %. Your panels look as before
+  until you change it.
+
+**Put right**
+
+- **The mark under a running application stays** while you point at the icon.
+- **Typing goes on while you point at an icon.** The list of windows took the
+  keyboard from the window you were writing in.
+- **Plasma's animation speed no longer changes how Arch Dock's panels move.**
+  Bars took their times from it.
+- **Plasma Arc is one even cord of arcs**, the same on every side of a ring, and
+  it glows about a third as much.
+- **Plasma Arc and Force Field keep their colours in 3D.** Most of them was
+  plain white, and little was left of Force Field's honeycomb.
+- **A rainbow round a closed panel closes** without a step from orange back to
+  red.
+- **A widget that asks to be hidden gives its room back on a bar**, as on
+  Plasma's panels. The Global Menu left a dead button beside every window
+  without a menu.
+- **The Update button says what is wrong** when Arch Dock's data folder has
+  grown too large to be copied first.
+- **A program that gives its window only a class** joins its icon in the dock; it
+  got a second one, and a click on the pinned icon started it again.
+- **An application taken out of the menus** keeps its name and icon in the dock,
+  and starts from it.
+- **Panel Studio with all animations off** offers only what still shows, and
+  "Add panel…" shows the new panel at once.
+- **Scrolling a full folder quickly** counts every notch of the wheel, and a
+  touchpad's travel is followed at once.
+- **A decorated ring that turns** no longer keeps the processor busy at some sizes.
+- **A panel with four or more groups of icons** shows them in the order of Panel
+  Studio's list.
+- **The bell counts new notifications rightly** also after the PC's clock was
+  set back, and none that you have read.
+- **An application on a free or Empty panel stays** when an update moves its
+  file to another folder, or when your own copy of it is hidden.
+- **Unread counts and progress stay on an icon** for as long as the program
+  that told them runs. They went after five minutes.
+- **An opened folder keeps clear of its own panel.** On round panels, and beside
+  panels in 3D, its fan, ring or Möbius strip could cover icons or the panel;
+  it also opens several times faster there. Beside a large 3D panel its last
+  items are no longer off the screen, items larger than the panel's icons keep
+  off the folder, and an empty folder's words are always whole. In a corner or at
+  an edge of the screen a ring, a Möbius strip and a folder opened along the dock
+  stay on the screen, and on edge panels nothing is cut off while a folder springs
+  open.
+- **The arrow keys in an opened folder** go the way they point.
+- **A free panel you move while Panel Studio shows a change** stays where you
+  put it when you take that change back.
+- **Pictures whose names hold "%" or ":"** can be used on a panel and go along
+  with an exported profile. An export that is refused because of a packed
+  drawing (.svgz) names the panel and says what to do.
+- **Presets can be tried on panels with very much on them**, and a profile holds
+  bars whose widgets keep long texts.
+- **On a PC that draws without a graphics card** a panel, icon, tile or stand
+  with a glow, a hologram or 3D is drawn without that effect. It was not drawn
+  at all.
+- **In Panel Studio** the colour dialog opens on the colour a decoration has by
+  design, a 3D edge panel's preview is as bright as the panel on the desktop,
+  and the white ring of the 3D handles faces you from every side.
+- **`arch-dock --toggle-auto-hide`** hides and shows the panel you edited last. It
+  always meant the bottom one, even where that is switched off. Used twice, it gives
+  the panel its own way of hiding back.
+- **A 3D icon takes no new picture each time you point at it**, and its hologram
+  is as bright on a scaled screen.
+- **Looks cut into a piece for each icon** (Mecha Plate, Candy Pop, Starship
+  Console and others) keep every piece also with small icons on a widened
+  panel, where they went missing, and their bolts stay on them.
+- **An application's own picture on a drive opened later** shows as soon as the
+  drive is there.
+- **Arch Dock starts**, and applies profiles, also where your home or its data
+  folder is a link to another drive.
+- **On screens shown at 125, 150 or 200 %** themes made of pictures are drawn as
+  themselves instead of the plain look, a panelpaper's relief has its right size
+  and no thin lines between its repeats, and moving stands are whole.
+- **Flat stands in Metallic, Plate and glass** no longer show a dark quarter.
+- **Small drawings (SVG)** are sharp as a panel's picture or theme. A damaged
+  picture is refused, and the panel keeps what it wore.
+- **A list of tasks on a bar set to "Fit content"** has its full length.
+- **A bar that hides itself** stays while you edit it or have a window of one of
+  its widgets open.
+- **A panel that Plasma moves to another screen** comes back to its own, and a short
+  panel no longer counts as one at a neighbouring edge.
+- **Dropping more files than a small panel holds** says how many more fit, and
+  that none was added.
+- **Icons made larger on their tiles, or moved there, are whole** on 3D panels, as
+  3D icons and as holograms. They were cut off square. A 3D icon keeps its shape
+  and thickness when you move it. Large glass bubbles are no longer cut at the
+  sides of a 3D panel.
+- **Files and folders whose names begin with ":"** open.
+- **An own preset saved from a panel with an imported picture** keeps the rest of
+  the look; the picture stays with its panel, and Panel Studio says so.
+- **Icon Properties saves** also when something else on the panel changed
+  meanwhile. It refused until the window was closed. Its Reset keeps how a folder
+  opens.
+- **While the screen is locked** no panel animation runs.
+- **When the monitor sleeps or is switched off** your bars stay or come back with
+  it, and Arch Dock goes on starting at login. It could take the sleeping screen for
+  "no bars".
+- **A copy of a panel made with Plasma's Clone Panel** no longer moves the panel it
+  was made from.
+- **An imported look with its own viewing angle** looks on the desktop as in Panel
+  Studio.
+- **A right-click opens the icon's menu** also when the mouse slides a little.
+- **Panel Studio** hides Magnification's settings while Magnification is off, and
+  Clear where no artwork was imported. Artwork fit and Re-render are gone: they
+  changed nothing.
+- **A picture chosen under Decoration package > Import** is worn by the panel, as its
+  Imported picture. It was taken in, and nothing showed it.
+- **Pictures as cameras name them** (`_DSC1234.JPG`) can be imported.
+- **The list of presets keeps its place** when you save, rename or remove one.
+- **The depth arrow of a 3D panel** follows the mouse without trembling.
+- **A widget's own settings page** no longer sets back what you changed elsewhere
+  while it was open.
+- **Grey Gold Frame and Platinum Edge** no longer keep the processor busy on a closed
+  panel without stands.
+- **A free panel that Plasma could not make** no longer stays in the list of panels.
+- **The Arch Dock Control button** says when Arch Dock is not running.
+- **When Plasma hangs**, Arch Dock no longer hangs with it.
+- **On screens shown larger than 100 %** the skins (Energy Frame, Sci-fi Chassis)
+  and platforms show their whole artwork, the glass under a bar's clock and tray
+  follows what lies under it, holograms' outlines are as strong as at 100 %, and
+  everything is drawn sharp again after you change the scale.
+- **Every look is offered** also for a panel that closes in a way the look does not
+  have: the panel closes another way then, or stays open. Such looks were missing
+  from the list, or refused. The same goes for imported decoration packages, and a plasma blade
+  goes on closing under them.
+- **Loading a theme** keeps what you changed in Panel Studio and have not applied yet.
+- **A folder's grid beside a large 3D panel** no longer opens over the panel's icons,
+  and folders on a panel stretched one way open from its edge.
+- **Folders beside the edge of the screen** open at once as a ring or Möbius strip.
+- **A picture imported on a 3D panel** leaves the panel in 3D.
+- **A 3D panel turned by the wheel** stands straight again when you let only the icons
+  move.
+- **The bell** follows Plasma's notification history settings at once.
+- **With separate virtual desktops for each screen** the bars hide for the right
+  windows.
+- **Overview** names the decoration a panel wears.
+- **"Display"** is no longer shown for free panels, where it did nothing: drag them.
+- **A preset that fits its content** ends Fill for good.
+- **See-through flat panels** in the nebula, banner and vine looks no longer flicker
+  between two degrees of see-through while they move.
+- **The glow round a large tile** is round, no longer cut off straight at its sides.
+- **Renaming a profile** keeps it chosen on the Profiles page, so that Save goes to it
+  and not to another one.
+- **Stands that spin or wobble** are whole; their top and foot were cut off.
+- **A look's glow, turned up,** fades out all round the panel instead of ending at a
+  straight line.
+- **The tiles' glow on 3D panels** follows the tile border's colour when you change it.
+- **The start menu's stand on a bar** stands on the bar like those of the icons beside it.
+- **Running marks in Panel Studio's previews** are shown and placed as on the desktop.
+- **A free panel dragged in Plasma's edit mode** keeps the place where you put it, also
+  in a profile. It was saved a little off, and could jump back to that place later or
+  jump away from your hand beside another panel.
+- **A free panel dragged onto another screen** is saved there.
+- **A change of the screen's resolution** no longer pushes free panels about, and nothing
+  keeps clear any more of panels on another activity or an unplugged screen.
+- **Switching off the last bar while the bars are being edited** ends the editing;
+  profiles and presets were refused after it.
+- **A theme chosen after a package picked for import** is the one the panel gets.
+- **Links on the desktop** (Home, Trash, web pages) can be pinned to every panel.
+- **Holographic panels** show their look's glow whole.
+- **A bar with more icons than its edge has room for** draws them smaller, so that the
+  clock, the tray and the power button stay on the screen.
+- **A free panel dragged to another screen while you try a preset or change it in Panel
+  Studio** stays there, and you go on, apply or cancel as usual. It could not be ended
+  before, Panel Studio stayed blocked, and a new panel was gone at Apply.
+- **Free panels on another activity** keep their place, and those on two screens side by
+  side no longer push each other away. When you make another screen the main one, the
+  panels are known on the screen where they then stand.
+- **A monitor plugged in at another connector** keeps its panels, also when two
+  monitors exchange theirs.
+- **Escape at a question on the Presets page** closes the question, not Panel Studio.
+- **The reason a decoration package is refused** stays to be read.
+- **Imported 3D looks** are seen from the side their maker chose, and can be changed for
+  any other look.
+- **A pinned link called like an application** has its own icon settings and shows no
+  badge of that application.
+- **The right mouse button** gives up an icon you are dragging, and a click on an item of
+  a folder that is still opening no longer closes the folder.
+- **Panel Studio's preview** rests while it is scrolled out of sight.
+- **Long names in an opened folder** take two lines. They were cut to one.
+- **3D icons**, and icons on a decoration's seat, follow the accent colour and the
+  colour scheme at once.
+- **Removed bars you bring back** stand where they stood among the others. No bar is put
+  beside one that fills its edge, where it had no room and nothing showed.
+- **A profile's shortcut taken by another program** no longer switches off the shortcuts
+  of all profiles.
+- **A default preset for the other kind of panel** no longer keeps the default icons from
+  a new panel.
+- **"Make it an Arch Dock bar"** says why it cannot, where there is a reason.
+- **The buttons on the preset cards** stay on the card with a large desktop font.
+- **An icon dragged across a widget on a bar** lands where you let it go, where widgets
+  stand between a bar's icons.
+- **Icons that spin** end upright at every Motion intensity.
+- **Layout scale** no longer cuts off the icons' motions, and a free panel's motions
+  follow Duration as well as Speed.
+- **A large Offset** no longer makes a bar vanish.
+- **Artwork you imported** is found again after your home folder moved to another
+  computer or user name.
+- **A folder pinned from a drive** opens as a folder again once the drive is there.
+- **Long titles in the window list** in Chinese, Japanese or Thai letters keep two lines.
+- **A place changed in Panel Studio** right after another panel's Cancel is shown at once.
+
 ## 0.1.1-60 — 2026-12-28
 
 What was found while using 0.1.1-59 is put right, mostly on Arch Dock's own
