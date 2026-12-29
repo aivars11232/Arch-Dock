@@ -1112,6 +1112,53 @@ TestCase {
         verify(!EditorModel.edgeTurnsAcross("top", "bottom"))
     }
 
+    // The angles a panel is seen from are its look's: the draft sends none the
+    // user did not set, and shows those of the look tried on.
+    function test_viewFollowsTheLookUntilItIsSet() {
+        const angles = { scene3DCameraPitch: 40, scene3DCameraYaw: 12, scene3DFieldOfView: 30, bakedTilt: 6 }
+        const source = snapshot("free-1", 3)
+        source.panelValues = Object.assign(source.panelValues, angles, { panelThemeId: "own-look" })
+        for (const key of Object.keys(angles))
+            source.panelFields.push({ key: key, scope: "panel", control: "slider" })
+        const seen = { scene3DCameraPitch: 25, scene3DCameraYaw: 0, scene3DFieldOfView: 40, bakedTilt: 0 }
+        const answered = session => EditorModel.withProjection(session, {
+            success: true, status: "resolved", panelFields: session.panelFields, globalFields: session.globalFields,
+            panelValues: Object.assign(EditorModel.panelCandidate(session), seen, session.panelChanges),
+            globalValues: session.globalBaseline })
+        const sent = session => EditorModel.transactionPanelCandidate(session)
+        const other = answered(EditorModel.setPanelValue(EditorModel.load(source), "opacity", 0.4))
+        compare(sent(other).opacity, 0.4)
+        for (const key of Object.keys(angles)) {
+            verify(!(key in sent(other)), key)
+            compare(EditorModel.panelValue(other, key, -1), seen[key], key)
+            compare(EditorModel.panelValue(EditorModel.cancel(other), key, -1), angles[key], key)
+        }
+        const turned = answered(EditorModel.setPanelValue(other, "scene3DCameraYaw", 90))
+        compare(sent(turned).scene3DCameraYaw, 90)
+        compare(EditorModel.panelValue(turned, "scene3DCameraYaw", -1), 90)
+        verify(!("scene3DCameraPitch" in sent(turned)))
+        // Beside another look the angle the panel had can be chosen as any
+        // other, also passed on the way there; with the saved look again there
+        // is nothing to set.
+        const look = answered(EditorModel.setPanelValue(EditorModel.load(source), "panelThemeId", "other-look"))
+        compare(EditorModel.panelValue(look, "scene3DCameraPitch", -1), 25)
+        const near = answered(EditorModel.setPanelValue(look, "scene3DCameraPitch", 39))
+        for (const from of [look, near]) {
+            const chosen = answered(EditorModel.setPanelValue(from, "scene3DCameraPitch", 40))
+            compare(EditorModel.panelValue(chosen, "scene3DCameraPitch", -1), 40)
+            compare(sent(chosen).scene3DCameraPitch, 40)
+            verify(!("scene3DCameraYaw" in sent(chosen)))
+            const again = EditorModel.rebase(chosen, Object.assign({}, source, { revision: 4 }))
+            compare(sent(again).scene3DCameraPitch, 40)
+            verify(!("scene3DCameraPitch" in sent(EditorModel.dropPanelChange(chosen, "scene3DCameraPitch"))))
+            verify(!EditorModel.dirty(EditorModel.setPanelValue(chosen, "panelThemeId", "own-look")))
+        }
+        // One the new look has too is no choice.
+        const same = Object.assign({}, look, { panelFields: look.panelFields.map(field =>
+            field.key === "bakedTilt" ? Object.assign({}, field, { defaultValue: 6 }) : field) })
+        verify(!("bakedTilt" in sent(EditorModel.setPanelValue(EditorModel.setPanelValue(same, "bakedTilt", 9), "bakedTilt", 6))))
+    }
+
     // An edge panel's icons follow its thickness: the draft sends no icon
     // size the user did not set, and shows the one the backend answers with.
     function test_iconsFollowTheThicknessUntilTheirSizeIsSet() {

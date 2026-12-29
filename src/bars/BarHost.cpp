@@ -448,6 +448,12 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
         if (!listed.contains(BarCorona::barId(containment)))
             m_corona->removeBar(containment);
 
+    // Edit mode is left from a bar's own menu: with every bar switched off
+    // nothing would end it.
+    if (m_corona->isEditMode() && std::none_of(records.cbegin(), records.cend(),
+                                               [](const BarRecord &record) { return record.visible; }))
+        m_corona->setEditMode(false);
+
     scheduleLayout();
 }
 
@@ -569,11 +575,10 @@ void BarHost::layoutBars()
             const auto *window = m_bars.value(record->id);
             const int wanted = window ? window->wantedLength() : 0;
             int length = std::max(record->fixedLength, std::min(wanted, room));
-            if (record->lengthMode == QStringLiteral("fill"))
-                length = room;
-            else if (record->lengthMode == QStringLiteral("fit"))
+            if (record->lengthMode == QStringLiteral("fit"))
                 length = std::clamp(window ? window->fittingLength() : 0, record->minimumLength, record->maximumLength);
-            requests.append({record->id, record->alignment, record->order, length, record->offset});
+            requests.append({record->id, record->alignment, record->order, length, record->offset,
+                             record->lengthMode == QStringLiteral("fill")});
         }
 
         int depth = 0;
@@ -621,10 +626,13 @@ void BarHost::layoutBars()
                        coversGap ? margin : std::min(margin, bar->wantedEdgeReach()), coversGap);
             bar->setHides(hides, m_edges);
             // As long as it was set to be, or can be there beside the others:
-            // free room on it gives way before it grows past that.
+            // free room on it gives way before it grows past that. One set to
+            // a length may still grow past it for what it holds.
+            const bool fits = (*record)->lengthMode == QStringLiteral("fit");
             const int most = (*record)->lengthMode == QStringLiteral("fill") ? room
-                : std::min((*record)->lengthMode == QStringLiteral("fit") ? (*record)->maximumLength : (*record)->fixedLength, room);
-            bar->setMostLong(longestOnEdge(requests, placement.id, most, edgeLength, 8, taken));
+                : std::min(fits ? (*record)->maximumLength : (*record)->fixedLength, room);
+            const auto longest = [&](int length) { return longestOnEdge(requests, placement.id, length, edgeLength, 8, taken); };
+            bar->setMostLong(longest(most), longest(fits ? most : room));
             if (!vertical && !hides && placement.length > 0)
             {
                 const int reach = thickness + margin;

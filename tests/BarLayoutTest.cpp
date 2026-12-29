@@ -61,6 +61,43 @@ private slots:
         QCOMPARE(find(placed, QStringLiteral("m2")), (BarPlacement{QStringLiteral("m2"), 1216, 300}));
     }
 
+    // One that fills its edge gives way to the others there, wherever it is
+    // listed, and has the whole of it alone, whatever its offset.
+    void aFillingBarTakesWhatTheOthersLeave()
+    {
+        const auto filling = [](const char *alignment, int order, int offset = 0)
+        {
+            BarRequest request = bar("full", alignment, order, 1920, offset);
+            request.fills = true;
+            return request;
+        };
+        const auto full = QStringLiteral("full");
+        for (const char *alignment : {"start", "center", "end"})
+        {
+            QCOMPARE(find(placeOnEdge({filling(alignment, 0, 40)}, 1920), full), (BarPlacement{full, 0, 1920}));
+            QCOMPARE(find(placeOnEdge({filling(alignment, 0)}, 1080, 8, {40, 60}), full), (BarPlacement{full, 40, 980}));
+            for (const char *other : {"start", "center", "end"})
+                for (const int order : {0, 2})
+                {
+                    const auto placed = placeOnEdge({filling(alignment, 1), bar("dock", other, order, 300)}, 1920);
+                    const BarPlacement dock = find(placed, QStringLiteral("dock")), rest = find(placed, full);
+                    QCOMPARE(dock.length, 300);
+                    QCOMPARE(rest.length, 1612);
+                    QCOMPARE(std::min(dock.start, rest.start), 0);
+                    QCOMPARE(std::max(dock.start, rest.start), dock.start > rest.start ? 1620 : 308);
+                }
+        }
+        // Two of them share it, and one beside it may grow into its room.
+        const QList<BarRequest> two{filling("center", 0), bar("dock", "center", 1, 300)};
+        QCOMPARE(longestOnEdge(two, QStringLiteral("dock"), 900, 1920), 900);
+        QCOMPARE(longestOnEdge(two, full, 1920, 1920), 1612);
+        auto second = filling("center", 1);
+        second.id = QStringLiteral("second");
+        const auto halves = placeOnEdge({filling("center", 0), second}, 1920);
+        QCOMPARE(find(halves, full), (BarPlacement{full, 0, 956}));
+        QCOMPARE(find(halves, second.id), (BarPlacement{second.id, 964, 956}));
+    }
+
     void offsetsMoveBarsAsPlasmaMovesPanels()
     {
         const auto placed = placeOnEdge({bar("s", "start", 0, 200, 30), bar("m", "center", 0, 400, 100),
@@ -68,6 +105,42 @@ private slots:
         QCOMPARE(find(placed, QStringLiteral("s")).start, 30);
         QCOMPARE(find(placed, QStringLiteral("m")).start, 860);
         QCOMPARE(find(placed, QStringLiteral("e")).start, 1600);
+    }
+
+    // An offset set on a larger screen gives way before any bar on the edge is
+    // shorter for it.
+    void anOffsetTooLargeForTheEdgeGivesWay()
+    {
+        const auto at = [](const QList<BarRequest> &bars, const char *id, const TakenEnds &taken = {}) {
+            const BarPlacement placed = find(placeOnEdge(bars, 1920, 8, taken), QString::fromLatin1(id));
+            return std::pair{placed.start, placed.length};
+        };
+        for (const int offset : {1700, 1920, 4096})
+        {
+            QCOMPARE(at({bar("s", "start", 0, 900, offset)}, "s"), (std::pair{1020, 900}));
+            QCOMPARE(at({bar("e", "end", 0, 900, offset)}, "e"), (std::pair{0, 900}));
+            QCOMPARE(at({bar("s", "start", 0, 900, offset)}, "s", {40, 60}), (std::pair{960, 900}));
+            QCOMPARE(at({bar("e", "end", 0, 900, offset)}, "e", {40, 60}), (std::pair{40, 900}));
+            // Those beside it keep their lengths too.
+            const QList<BarRequest> three{bar("s", "start", 0, 300, offset), bar("m", "center", 0, 500), bar("e", "end", 0, 200)};
+            QCOMPARE(at(three, "s"), (std::pair{904, 300}));
+            QCOMPARE(at(three, "m"), (std::pair{1212, 500}));
+            QCOMPARE(at(three, "e"), (std::pair{1720, 200}));
+            const QList<BarRequest> two{bar("m1", "center", 0, 300), bar("m2", "center", 1, 300, offset)};
+            QCOMPARE(at(two, "m1"), (std::pair{0, 300}));
+            QCOMPARE(at(two, "m2"), (std::pair{1620, 300}));
+            // One that fills the edge is left some room.
+            BarRequest full = bar("full", "end", 0, 1920);
+            full.fills = true;
+            for (const char *alignment : {"start", "center"})
+            {
+                QCOMPARE(at({bar("dock", alignment, 0, 300, offset), full}, "full").second, 200);
+                QCOMPARE(at({bar("dock", alignment, 0, 300, offset), full}, "dock").second, 300);
+            }
+        }
+        // One that may grow does so into what its offset takes, as one in the
+        // middle does.
+        QCOMPARE(longestOnEdge({bar("s", "start", 0, 300, 500)}, QStringLiteral("s"), 1920, 1920), 1920);
     }
 
     void nothingGoesPastTheEdgeOrOverAnother()

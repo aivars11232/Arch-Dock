@@ -3,6 +3,7 @@
 #include "persistence/ProfileStore.h"
 #include <QObject>
 #include <QMap>
+#include <QSet>
 #include <functional>
 
 // Global keyboard shortcuts that apply a saved profile, registered with
@@ -40,7 +41,8 @@ private:
     [[nodiscard]] QString canonicalKey(const QString &text) const;
     QVariantMap configure(bool enabled, const QMap<QString, QString> &bindings);
     QVariantMap failure(const QString &code, QVariantList conflicts = {});
-    bool install(const QMap<QString, QString> &bindings, QString *error);
+    bool install(const QMap<QString, QString> &bindings, const QSet<QString> &waiting,
+        QString *error);
     bool persist(bool enabled, const QMap<QString, QString> &bindings, QString *error);
     void activate(const QString &id);
     Lookup m_lookup;
@@ -49,6 +51,8 @@ private:
     NativeOperations m_native;
     QMap<QString, QString> m_bindings;
     QSet<QString> m_registered;
+    // What the user chose and the file says; m_enabled is what is in force.
+    bool m_wanted = false;
     bool m_enabled = false;
     bool m_configuring = false;
     QString m_error;

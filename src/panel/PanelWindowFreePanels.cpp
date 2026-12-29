@@ -144,7 +144,22 @@ void PanelWindow::synchronizeFreePanels(const QString &leftAlone)
             continue;
         }
 
+        const auto before = m_panelRegistry.panelDefinition(panelId);
         const ArchDock::FreePanelLifecycleResult result = controller.synchronize(panelId, false);
+        // Found on another screen's desktop, where its owner dragged it while
+        // Panel Studio showed a draft of it: it goes back to its place there.
+        const auto now = m_panelRegistry.panelDefinition(panelId);
+        if (before && now && before->host.freeDesktopContainmentId >= 0 && now->host.freeDesktopContainmentId >= 0 &&
+            before->host.freeDesktopContainmentId != now->host.freeDesktopContainmentId)
+        {
+            if (m_studioDraftHost.panelId == panelId)
+                m_studioDraftHost.followTo(now->host);
+            for (StudioDraftHost &waiting : m_studioDraftRestores)
+            {
+                if (waiting.panelId == panelId)
+                    waiting.followTo(now->host);
+            }
+        }
         if (result.success && result.outcome == ArchDock::FreePanelLifecycleOutcome::Deferred)
         {
             const auto missing = m_missingFreeHosts.constFind(panelId);
@@ -663,8 +678,10 @@ QString PanelWindow::keepRemovedPanelSettings(const QVariantMap &record, const Q
         if (error) *error = QStringLiteral("removed-panel-record-empty");
         return {};
     }
+    const QStringList listed = m_panelRegistry.panelIds();
+    const qsizetype place = listed.indexOf(record.value(QStringLiteral("id")).toString());
     ArchDock::RemovedPanelStore store;
-    return store.keep(record, cause, error);
+    return store.keep(record, cause, error, place < 0 ? QStringList{} : listed.mid(place + 1));
 }
 
 void PanelWindow::forgetKeptPanelSettings(const QString &key)
@@ -808,20 +825,40 @@ bool PanelWindow::applyPresetDefaultsToNewPanel(const QString &panelId, QString 
     };
     dropMissing(QStringLiteral("panel"), defaults->panelPresetId);
     dropMissing(QStringLiteral("icon"), defaults->iconPresetId);
+    // So does one this panel cannot wear: a free panel's preset on an edge
+    // panel, or the other way.
+    const auto leavePanelPresetOut = [&](const QString &reason) {
+        qWarning() << "The default panel preset is not for this panel and is left out:"
+                   << defaults->panelPresetId << panelId << reason;
+        defaults->panelPresetId.clear();
+    };
+    const auto created = m_panelRegistry.panelDefinition(panelId);
+    const auto wanted = PanelPresetDefinition::fromVariantMap(
+        presetResource(QStringLiteral("panel"), defaults->panelPresetId));
+    if (created && wanted &&
+        !wanted->compatibility.hostKinds.contains(PanelDefinition::hostKindName(created->host.kind)))
+        leavePanelPresetOut(QStringLiteral("other-kind-of-panel"));
     if (defaults->panelPresetId.isEmpty() && defaults->iconPresetId.isEmpty()) return true;
-    const bool panel = !defaults->panelPresetId.isEmpty();
-    const auto request = QVariantMap{{QStringLiteral("kind"), panel ? QStringLiteral("panel") : QStringLiteral("icon")},
-        {QStringLiteral("presetId"), panel ? defaults->panelPresetId : defaults->iconPresetId},
-        {QStringLiteral("panelId"), panelId},
-        {QStringLiteral("useRecommendedIcons"), defaults->iconPresetId.isEmpty()}};
-    auto prepared = preparePresetPreview(request, errorCode);
-    if (!prepared) return false;
-    if (prepared->record.temporary)
+    const auto prepare = [&] {
+        const bool panel = !defaults->panelPresetId.isEmpty();
+        return preparePresetPreview({{QStringLiteral("kind"), panel ? QStringLiteral("panel") : QStringLiteral("icon")},
+            {QStringLiteral("presetId"), panel ? defaults->panelPresetId : defaults->iconPresetId},
+            {QStringLiteral("panelId"), panelId},
+            {QStringLiteral("useRecommendedIcons"), defaults->iconPresetId.isEmpty()}}, errorCode);
+    };
+    auto prepared = prepare();
+    if (prepared && prepared->record.temporary)
     {
+        prepared.reset();
         if (errorCode) *errorCode = QStringLiteral("new-panel-default-host-incompatible");
-        return false;
     }
-    if (panel && !defaults->iconPresetId.isEmpty())
+    if (!prepared && !defaults->panelPresetId.isEmpty() && !defaults->iconPresetId.isEmpty())
+    {
+        leavePanelPresetOut(errorCode ? *errorCode : QString{});
+        prepared = prepare();
+    }
+    if (!prepared) return false;
+    if (!defaults->panelPresetId.isEmpty() && !defaults->iconPresetId.isEmpty())
     {
         const auto icons = preparePresetPreview({{QStringLiteral("kind"), QStringLiteral("icon")},
             {QStringLiteral("presetId"), defaults->iconPresetId}, {QStringLiteral("panelId"), panelId}}, errorCode);
@@ -1760,13 +1797,61 @@ bool PanelWindow::freePanelShownForNow(const QString &panelId) const
         m_presetAudition->status().value(QStringLiteral("panelId")).toString() == panelId);
 }
 
+bool PanelWindow::freePanelInHand(const QString &panelId) const
+{
+    return m_studioDraftHost.panelId == panelId || freePanelShownForNow(panelId) || editedInPlasma(panelId);
+}
+
+bool PanelWindow::followFreePanel(const QString &panelId)
+{
+    const auto before = m_panelRegistry.panelDefinition(panelId);
+    if (!before || before->host.kind != ArchDock::PanelHostKind::FreeDesktop)
+        return false;
+    (void)ArchDock::FreePanelController(m_panelRegistry, freePanelHostOperations()).synchronize(panelId, false);
+    const auto after = m_panelRegistry.panelDefinition(panelId);
+    return after && after->host != before->host;
+}
+
+bool PanelWindow::followDraftedFreePanel(ArchDock::PanelSettingsTransactionDraft &draft)
+{
+    ArchDock::PanelDefinition &previous = draft.previousPanel;
+    const QString &panelId = previous.identity.id;
+    const ArchDock::PanelHost &host = previous.host;
+    if (host.kind != ArchDock::PanelHostKind::FreeDesktop || host.freeOwnershipToken.isEmpty())
+        return false;
+    if (freePanelHostVerification(host.freeDesktopContainmentId, host.freeDockAppletId, panelId,
+                                  host.freeOwnershipToken) == ArchDock::FreePanelHostVerificationOutcome::Missing)
+    {
+        (void)followFreePanel(panelId);
+    }
+    const auto now = m_panelRegistry.panelDefinition(panelId);
+    if (!now || now->host == host)
+        return false;
+    ArchDock::PanelDefinition compared = *now;
+    compared.host = host;
+    compared.settingsRevision = previous.settingsRevision;
+    if (compared != previous)
+        return false;
+    previous = *now;
+    draft.candidatePanel.host = now->host;
+    draft.candidatePanel.settingsRevision = now->settingsRevision + 1;
+    return true;
+}
+
 void PanelWindow::freePanelMoved(const QString &panelId)
 {
     if (ArchDock::Updates::UpdateHold::held() || profileBusy())
         return;
     const auto stored = m_panelRegistry.panelDefinition(panelId);
-    if (!stored || freePanelShownForNow(panelId))
+    if (!stored)
         return;
+    // A trial that puts the panel back leaves nothing new to save; one of
+    // icons leaves it where its owner moved it.
+    if (freePanelShownForNow(panelId))
+    {
+        savePlaceOfNewFreePanel(panelId);
+        return;
+    }
     // The widget tells of a move once: Apply, which keeps the panel where it
     // was moved to, saves the place, and Cancel puts the panel back.
     if (m_studioDraftHost.panelId == panelId)
@@ -1774,29 +1859,66 @@ void PanelWindow::freePanelMoved(const QString &panelId)
         m_studioDraftHost.movedByHand = true;
         return;
     }
-    (void)saveFreePanelPlace(*stored);
+    if (editedInPlasma(panelId))
+    {
+        savePlaceOfNewFreePanel(panelId);
+        return;
+    }
+    // On a desktop that shows on no screen, taken once it shows again.
+    bool shown = true;
+    if (saveFreePanelPlace(*stored, &shown) && !shown)
+        m_placesOutOfSight.insert(panelId);
+}
+
+bool PanelWindow::editedInPlasma(const QString &panelId) const
+{
+    return m_panelInteractionGuards.value(panelId).editMode;
 }
 
 void PanelWindow::savePlaceOfNewFreePanel(const QString &panelId)
 {
+    // One wait for each panel, however often it is asked for.
+    if (m_placesAwaited.contains(panelId))
+        return;
+    m_placesAwaited.insert(panelId);
     QTimer::singleShot(4000, this, [this, panelId]
     {
+        m_placesAwaited.remove(panelId);
         if (!m_panelRegistry.panelIds().contains(panelId))
             return;
-        if (m_studioDraftHost.panelId == panelId || freePanelShownForNow(panelId) || profileBusy() ||
-            ArchDock::Updates::UpdateHold::held())
+        if (freePanelInHand(panelId) || profileBusy() || ArchDock::Updates::UpdateHold::held())
             savePlaceOfNewFreePanel(panelId);
         else
             freePanelMoved(panelId);
     });
 }
 
-bool PanelWindow::saveFreePanelPlace(const ArchDock::PanelDefinition &panel)
+bool PanelWindow::saveFreePanelPlace(const ArchDock::PanelDefinition &panel, bool *shown)
 {
     const QString &panelId = panel.identity.id;
     QString error;
     bool answered = false;
-    const auto geometry = presetFreeHostGeometry(panel, &error, &answered);
+    int plasmaScreen = -1;
+    auto geometry = presetFreeHostGeometry(panel, &error, &answered, &plasmaScreen);
+    // The desktop of an activity left for another one stands beside the screen,
+    // or where a quick change of activities stopped it, and its widgets with it.
+    if (geometry && plasmaScreen == -1)
+    {
+        if (shown) *shown = false;
+        return true;
+    }
+    // Dragged onto another screen, its widget stands on that screen's desktop:
+    // found there by its token, and read again. With another screen made the
+    // main one its own desktop shows on another than before.
+    const bool elsewhere = geometry
+        ? plasmaScreen >= 0 && QGuiApplication::screens().size() > 1 &&
+            screenIndexFromPlasma(plasmaScreen) != screenIndexForPanel(panelId)
+        : answered;
+    if (elsewhere && followFreePanel(panelId))
+    {
+        if (const auto found = m_panelRegistry.panelDefinition(panelId))
+            geometry = presetFreeHostGeometry(*found, &error, &answered);
+    }
     if (!geometry)
     {
         qWarning() << "The place free panel" << panelId << "was moved to could not be read:" << error;
@@ -1817,8 +1939,7 @@ void PanelWindow::saveFreePanelPlaces()
     {
         const QString &panelId = panel.identity.id;
         if (panel.host.kind != ArchDock::PanelHostKind::FreeDesktop ||
-            !ArchDock::ProfileApplyTransaction::hosted(panel) || removalUnderWay(panel) ||
-            m_studioDraftHost.panelId == panelId || freePanelShownForNow(panelId))
+            !ArchDock::ProfileApplyTransaction::hosted(panel) || removalUnderWay(panel) || freePanelInHand(panelId))
             continue;
         // A Plasma that does not answer is not asked for every panel.
         if (!saveFreePanelPlace(panel))

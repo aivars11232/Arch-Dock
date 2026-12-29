@@ -271,6 +271,9 @@ public:
     void notePanelNumbersShown(ArchDock::PanelNumberStore::Kind kind, qint64 highest);
     // False when the change could not be saved: the panel stays.
     Q_INVOKABLE bool removePanel(const QString &panelId);
+    // Lists a panel right before another one; bars on one edge stand in the
+    // order they are listed in. False when it could not be saved.
+    bool listPanelBefore(const QString &panelId, const QString &followingId);
     // Every panel removed: the built-in ones, switched off, as the next start
     // would add them. A list with panels in it stays as it is.
     void refillEmptyList();

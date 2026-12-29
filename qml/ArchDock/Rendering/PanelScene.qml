@@ -1170,6 +1170,10 @@ Item {
     // and the icon floats above it; in an edge panel's row icon and stand are
     // centred together in the row.
     readonly property bool pedestalOnPath: themeOrientation === "free"
+    // An icon as large as it is drawn in its place, larger with a free panel's
+    // layout, on which its stand and its light are reckoned.
+    readonly property real drawnIconSize:
+        Math.max(16, (Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52) * layoutScale) * rowFit
     // A flat scene leaves room round its layout for an icon that floats over
     // its stand, and its growth about its foot when magnified; for a
     // hologram icon, its light and glow too. The stands stand at the screen
@@ -1177,7 +1181,7 @@ Item {
     // room lies away from that edge: above a bottom panel's icons, below a
     // top panel's, inward of a side panel's.
     readonly property var pedestalHeadroom: {
-        const size = (Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52) * rowFit
+        const size = drawnIconSize
         const none = ({ top: 0, bottom: 0, left: 0, right: 0 })
         if (effectiveRendererTier === "true3d")
             return none
@@ -1602,6 +1606,9 @@ Item {
     property real panelLength: 0
     readonly property bool edgeLengthSet: !freeHost && !inBar && panelThickness > 0 && panelLength > 0
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
+    // How much smaller than set a bar's icons are drawn where all that stands
+    // on it is longer than its room on the edge, worked out and set by the bar.
+    property real barLengthFit: 1
     // The smallest a place of a row drawn `fit` times its size is laid out:
     // LayoutEngine's own smallest place, as much smaller. So every row can be
     // drawn to fit, and none of its icons is cut off.
@@ -1634,6 +1641,9 @@ Item {
     // does not (the paddings). The dock draws its icons, and the room round
     // them for their stands, holograms and glow, that much smaller too.
     readonly property real edgeLengthFit: {
+        // Never under the smallest scale LayoutEngine takes.
+        const least = Math.min(1, Math.max(0.05, 0.05 / (layoutScale * lookIconFit)))
+        if (inBar) return Math.max(least, Math.min(1, barLengthFit))
         if (!edgeLengthSet) return 1
         if (fitPadding < 0) {
             Qt.callLater(takeFitPadding)
@@ -1643,8 +1653,6 @@ Item {
         if (!(whole > panelLength)) return 1
         const growth = 2 * (whole - edgeLookLengthAt(0.5))
         if (!(growth > 0)) return 1
-        // Never under the smallest scale LayoutEngine takes.
-        const least = Math.min(1, Math.max(0.05, 0.05 / (layoutScale * lookIconFit)))
         let fit = Math.max(least, Math.min(1, (panelLength - (whole - growth)) / growth))
         // A baked platform does not grow evenly with its icons: drawn
         // smaller until it fits.
@@ -1656,12 +1664,12 @@ Item {
         return fit
     }
     // How much smaller than set the row is drawn (1: as set): to fit an edge
-    // panel's length, and to stand inside a skin.
+    // panel's or a bar's length, and to stand inside a skin.
     readonly property real rowFit: edgeLengthFit * lookIconFit
     // How much longer the look is at full size than as drawn to fit the
     // panel's length: with that much more room its icons keep their size,
     // so the dock asks its panel for it.
-    readonly property real edgeLengthShort: edgeLengthFit < 1
+    readonly property real edgeLengthShort: edgeLengthSet && edgeLengthFit < 1
         ? Math.max(0, edgeLookLength - edgeLookLengthAt(edgeLengthFit)) : 0
     readonly property var segmentLayout: segmentedScene ? LayoutEngine.segmentGeometry(
         laidSegments, laidEntries, layoutPath, iconSize, iconSpacing,
@@ -1769,9 +1777,13 @@ Item {
     readonly property var availablePresentationMechanisms:
         availableMechanismIds()
 
-    readonly property real effectMargin: Math.ceil(
-        Math.max(0, Number(rendererStyle.blur || 0))
-        + Number(rendererStyle.lineWidth || 0) / 2)
+    // (More for a free panel's look whose glow is turned up, and the pixel
+    // its room is rounded up by.)
+    readonly property real effectMargin: Math.max(
+        Math.ceil(Math.max(0, Number(rendererStyle.blur || 0)) + Number(rendererStyle.lineWidth || 0) / 2),
+        !freeHost || panelDecoration.length > 0 ? 0
+            : LayoutEngine.haloPast(rendererStyle, LayoutEngine.lookGlow(rendererStyle, glowIntensity),
+                                    Number(layoutGeometry.iconSize || 0) / 2 + Math.max(0, layoutPadding || 0) - 1))
 
     // A baked panel's content area is the whole scene box: its entries are
     // placed by the track in scene coordinates, not inset into a rectangle.
@@ -2038,7 +2050,7 @@ Item {
     // its own size, rather than with a copy of it moved further out (which
     // took clicks in an empty strip past the icon).
     readonly property var entryShownRects: {
-        const size = (Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52) * rowFit
+        const size = drawnIconSize
         const definition = settings
         const hologram = PlatformGeometry.hologramLayout(definition, size, pedestalOnPath, screenEdge)
         const stand = PlatformGeometry.pedestalLayout(definition, size, true)
@@ -2521,17 +2533,17 @@ Item {
         // the decoration's seat, which is not in the row. A hilt the bar grows
         // for stands beside it, as beside one icon alone.
         if (rowEntryCount === 0) {
-            const room = hiltRoomAt(layoutScale * lookIconFit), own = barEmptyRoom ? iconSize : 0
-            return [Object.assign({ id: "main", length: own + room },
+            const room = hiltRoomAt(layoutScale * rowFit), own = barEmptyRoom ? iconSize : 0
+            return [Object.assign({ id: "main", length: own + room, whole: own + room },
                                   room > 0 ? { hiltAt: (own + room) / 2, hiltAlone: true, hiltExtra: room } : ({}))]
         }
         if (!segmentedScene)
             return [barGroup("main", rowRects, null)]
         const packed = LayoutEngine.segmentGeometry(
             laidSegments, laidEntries, layoutPath, iconSize, iconSpacing,
-            layoutScale * lookIconFit, layoutPadding, verticalLayout, layoutAngle,
-            pathOrientation, geometryCompatibilityProfile, placementEdge, undefined, undefined,
-            segmentHiltAt(layoutScale * lookIconFit), seatedIndex)
+            layoutScale * rowFit, layoutPadding, verticalLayout, layoutAngle,
+            pathOrientation, geometryCompatibilityProfile, placementEdge, undefined, edgeSmallestPlace(edgeLengthFit),
+            segmentHiltAt(layoutScale * rowFit), seatedIndex)
         return packed.segments.map(function(run) {
             return barGroup(run.id, packed.entries.map(function(output) {
                 return output ? output.entryBounds : null }), run.indices)
@@ -2549,22 +2561,24 @@ Item {
     // middle is (`hiltAt`): half way between the icons either side of it, of
     // which an odd group has one more before it than after. And how much
     // longer the hilt makes it (`hiltExtra`): one icon alone (`hiltAlone`)
-    // has the hilt's whole room after it.
+    // has the hilt's whole room after it. `whole`: its length with the icons as
+    // large as they are set.
     function barGroup(id, rects, indices) {
-        const length = rectsExtent(rects, indices), scale = layoutScale * lookIconFit
+        const length = rectsExtent(rects, indices), scale = layoutScale * rowFit
         const room = segmentedScene && id !== barHiltGroup ? 0 : hiltRoomAt(scale)
         const own = (indices ? indices.map(function(index) { return rects[index] }) : rects)
             .filter(function(rect) { return rect && rect.x > -1000 })
         const segment = segmentedScene ? laidSegments.filter(function(own) { return String(own.id) === id })[0] : null
         const spacing = segment && Number(segment.spacing) >= 0 ? Number(segment.spacing) : iconSpacing
         const icons = Object.assign({ count: own.length, slot: (iconSize + spacing) * scale }, barGroupIcons(id, rects, indices))
-        if (!(room > 0) || !own.length) return Object.assign({ id: id, length: length }, icons)
+        if (!(room > 0) || !own.length) return Object.assign({ id: id, length: length, whole: length / edgeLengthFit }, icons)
         const along = barVertical ? "y" : "x", size = barVertical ? "height" : "width"
         const middle = function(rect) { return Number(rect[along]) + Number(rect[size]) / 2 }
         const before = own.length > 1 && hiltBefore > 0 ? Math.min(own.length - 1, hiltBefore) : Math.ceil(own.length / 2)
         const last = own[before - 1], next = own[before]
         const at = next ? (middle(last) + middle(next)) / 2 : middle(last) + room / 2
-        return Object.assign({ id: id, length: next ? length : length + room, hiltAt: at - Number(own[0][along]),
+        const long = next ? length : length + room
+        return Object.assign({ id: id, length: long, whole: long / edgeLengthFit, hiltAt: at - Number(own[0][along]),
                                hiltAlone: !next, hiltExtra: next ? Math.max(0, room - icons.slot) : room }, icons)
     }
     // Its icons by id, in their order, and where between two of them something
@@ -3915,6 +3929,7 @@ Item {
                     ["iconGlowReach", "iconGlowReach"], ["iconGlowColor", "iconGlowColor"],
                     ["iconTileGlow", "iconTileGlow"], ["iconTileGlowReach", "iconTileGlowReach"],
                     ["iconTileGlowColor", "iconTileGlowColor"],
+                    ["iconTileBorderColor", "iconTileBorderColor"],
                     ["panelLookBackground", "panelLookBackground"],
                     ["panelPictureDepth", "panelPictureDepth"], ["panelPictureRise", "panelPictureRise"],
                     ["panelPictureDirection", "panelPictureDirection"],
@@ -4300,9 +4315,9 @@ Item {
                         sceneVisible: root.entriesMoving
                         intensity: Number(root.motionSettings.animationIntensity
                             || root.settings.animationIntensity || 1)
-                        speed: 170 / Math.max(80, Math.min(1200,
-                            Number(root.motionSettings.animationDuration || root.settings.animationDuration || 170)
-                            / Math.max(0.2, Number(root.motionSettings.animationSpeed || root.settings.animationSpeed || 1))))
+                        speed: MotionChannels.profileSpeed(
+                            root.motionSettings.animationDuration || root.settings.animationDuration,
+                            root.motionSettings.animationSpeed || root.settings.animationSpeed)
                         hovered: Boolean(parent.visual && parent.visual.hovered)
                         pressed: Boolean(parent.visual && parent.visual.pressed)
                         running: Boolean(parent.visual && parent.visual.running)
@@ -4410,7 +4425,8 @@ Item {
             appearance: root.appearance
             panelDecorated: root.wearsDecoration
             standPiece: root.standPiece
-            vertical: root.verticalLayout
+            // (On a free panel the mark stands under the icon on every layout.)
+            vertical: !root.freeHost && root.verticalLayout
             hovered: Number(root.runtimeState
                             ? root.runtimeState.hoveredEntry : -1)
                 === entryIndex

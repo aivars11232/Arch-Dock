@@ -220,6 +220,24 @@ TestCase {
         compare(closeReasons, ["reset"])
     }
 
+    // How a folder opens is set in its menu: Reset leaves it, and has nothing
+    // to do where that is all the icon has of its own.
+    function test_resetKeepsWhatTheDialogDoesNotShow() {
+        const opens = { folderView: { iconSize: 64, previews: true, sort: "date" } }
+        const editor = createEditor({ customGlyph: "utilities-terminal", extensions: opens })
+        verify(editor.canReset)
+        verify(editor.resetOverride())
+        compare(transactionController.calls.length, 1)
+        compare(transactionController.calls[0].method, "apply")
+        compare(JSON.stringify(transactionController.calls[0].values), JSON.stringify({ extensions: opens }))
+        compare(closeReasons, ["reset"])
+
+        const folder = createEditor({ extensions: opens })
+        verify(!folder.canReset)
+        verify(!folder.resetOverride())
+        compare(transactionController.calls.length, 1)
+    }
+
     function test_failedApplyRetainsDraftAndReportsConflict() {
         transactionController.nextResult = {
             success: false,

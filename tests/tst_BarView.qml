@@ -27,6 +27,7 @@ TestCase {
             property bool wantsEdgePointer: false
             property bool flipped: false
             property real mostLong: 0
+            property real roomLong: 0
             property real fillsAsk: 0
             readonly property bool pointerOnBar: parent !== null && parent.pointerOnBar === true
             property alias widgetPointed: widgetHover.hovered
@@ -87,6 +88,8 @@ TestCase {
         const view = makeView("bottom", 0)
         view.mostLong = 1200
         compare(view.containment.mostLong, 1200)
+        view.roomLong = 1600
+        compare(view.containment.roomLong, 1600)
     }
 
     // A bar as long as what it holds also gives a widget that fills, a list of

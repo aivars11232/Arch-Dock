@@ -1050,6 +1050,41 @@ TestCase {
         mouseRelease(taken, 48, 30)
     }
 
+    // The right button, pressed on an icon that is dragged, gives the drag up:
+    // the icon goes nowhere, and neither its menu nor its application opens.
+    // The next drag is as ever.
+    function test_rightButtonGivesUpADrag() {
+        const calls = []
+        let launches = 0
+        const item = createHostedEntry({ magnificationEnabled: false, invoke: function() { ++launches },
+                                         reorder: function(from, before) { calls.push(before); return true } })
+        const drag = function() {
+            mousePress(item, 10, 30)
+            for (const x of [18, 28, 38, 48])
+                mouseMove(item, x, 30, 20, Qt.LeftButton)
+            verify(item.dragging)
+        }
+        drag()
+        mousePress(item, 48, 30, Qt.RightButton)
+        verify(!item.dragging, "given up")
+        mouseMove(item, 20, 30, 20, Qt.LeftButton | Qt.RightButton)
+        verify(!item.dragging, "and not taken up again under the held buttons")
+        mouseRelease(item, 20, 30, Qt.RightButton)
+        mouseMove(item, 48, 30, 20, Qt.LeftButton)
+        verify(!item.dragging)
+        mouseRelease(item, 48, 30)
+        wait(50)
+        compare(calls.length, 0)
+        compare(launches, 0)
+        verify(!item.contextMenuVisible)
+
+        drag()
+        mouseRelease(item, 48, 30)
+        verify(!item.dragging)
+        mouseClick(item, 30, 30)
+        compare(launches, 1)
+    }
+
     // An icon that takes no input does nothing when pressed and takes no
     // focus, and is drawn in its colours: KDE draws an icon grey and faint
     // when it, or an item it is in, is disabled.

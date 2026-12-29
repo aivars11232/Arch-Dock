@@ -169,10 +169,12 @@ QVariantMap PanelWindow::addEmptyBar(const QString &edge, int screenIndex)
 {
     QString refusal, panelId;
     // A bar comes to stand on the very edge: over a panel there that Plasma
-    // holds for Arch Dock. (Bars make room for each other.)
+    // holds for Arch Dock. (Bars make room for each other, but not one that
+    // fills the edge.)
     const QList<ArchDock::EdgePanel> panels = edgePanels();
     if (std::any_of(panels.cbegin(), panels.cend(), [&](const ArchDock::EdgePanel &panel) {
-            return panel.visible && panel.edge == edge.trimmed().toLower() && panel.screenIndex == screenIndex && !barHosted(panel.id);
+            return panel.visible && panel.edge == edge.trimmed().toLower() && panel.screenIndex == screenIndex
+                && (panel.fills || !barHosted(panel.id));
         }))
         refusal = tr("Another panel already stands on the screen's %1 edge. Remove it first.").arg(edge);
     else
@@ -563,24 +565,28 @@ void PanelWindow::takeOutWidgetsRemovedInTrials()
     }
 }
 
-bool PanelWindow::moveEdgePanelIntoBar(const QString &panelId, int appletId)
+QVariantMap PanelWindow::moveEdgePanelIntoBar(const QString &panelId, int appletId)
 {
-    if (ArchDock::Updates::UpdateHold::held())
-        return false;
-    if (profileBusy() || !m_panelRegistry.panelIds().contains(panelId) || barHosted(panelId)
+    if (const QVariantMap refused = refusedPanel(); !refused.isEmpty())
+        return refused;
+    const auto stays = [](const QString &message = {})
+    {
+        return QVariantMap{{QStringLiteral("success"), false}, {QStringLiteral("message"), message}};
+    };
+    if (!m_panelRegistry.panelIds().contains(panelId) || barHosted(panelId)
         || !isNativeDockPanelEdge(m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString()))
-        return false;
+        return stays();
     // The menu of a copy Plasma's Clone Panel made: the panel it was made
     // from stays as it is.
     if (isWidgetOfPanelCopy(panelId, appletId))
     {
         qInfo().noquote() << QStringLiteral("Widget %1, in a copy of panel %2, asked to make it a bar; "
                                             "the panel stays as it is.").arg(appletId).arg(panelId);
-        return false;
+        return stays(tr("This panel is a copy of another one: make that one an Arch Dock bar."));
     }
     const int containmentId = nativePanelId(panelId);
     if (containmentId < 0 || !nativePanelIsOwned(panelId, containmentId))
-        return false;
+        return stays();
     // The bar is shown once made, so a switched-off panel is not made one
     // where a panel of Plasma's own stands.
     if (const auto refusal = plasmasPanelRefusal(
@@ -588,7 +594,7 @@ bool PanelWindow::moveEdgePanelIntoBar(const QString &panelId, int appletId)
             screenIndexForPanel(panelId), true))
     {
         qWarning().noquote() << "Panel" << panelId << "is not made a bar:" << *refusal;
-        return false;
+        return stays(*refusal + QLatin1Char('.'));
     }
 
     // What the Plasma panel holds, in its order, each widget with its
@@ -619,18 +625,18 @@ if (!panel) {
     QDBusInterface shell(QStringLiteral("org.kde.plasmashell"), QStringLiteral("/PlasmaShell"),
                          QStringLiteral("org.kde.PlasmaShell"), QDBusConnection::sessionBus());
     if (!shell.isValid())
-        return false;
+        return stays();
     const QDBusReply<QString> reply = PanelWindowHelpers::callPlasmaScript(shell, script, false);
     const qsizetype at = reply.isValid() ? reply.value().lastIndexOf(QStringLiteral("ARCHDOCK_JSON:")) : -1;
     if (at < 0)
     {
         qWarning() << "The widgets of the Plasma panel of" << panelId << "could not be read";
-        return false;
+        return stays();
     }
     const QJsonObject held = QJsonDocument::fromJson(
         reply.value().mid(at + QStringLiteral("ARCHDOCK_JSON:").size()).trimmed().toUtf8()).object();
     if (held.isEmpty())
-        return false;
+        return stays();
 
     // The panel's order first, then any widget its order does not name.
     QHash<QString, QJsonObject> byId;
@@ -678,7 +684,7 @@ if (!panel) {
     if (!endPresetTrialOf(panelId))
     {
         qWarning() << "The preset tried on" << panelId << "could not be ended; the panel is not made a bar";
-        return false;
+        return stays();
     }
 
     // The widgets are in the record before the Plasma panel goes: should Arch
@@ -706,7 +712,7 @@ if (!panel) {
                                                       {QStringLiteral("barWidgetSettings"), settings}}))
     {
         qWarning() << "The widgets of the Plasma panel of" << panelId << "could not be saved; it stays as it is";
-        return false;
+        return stays();
     }
 
     // A bar has no Plasma panel. Plasma may remove it and then not answer
@@ -722,12 +728,12 @@ if (!panel) {
                 && !m_panelRegistry.updatePanelChecked(panelId, {{QStringLiteral("barWidgets"), QStringList{}},
                                                                  {QStringLiteral("barWidgetSettings"), QVariantMap{}}}))
                 qWarning() << "The widgets saved of the Plasma panel of" << panelId << "stay in its settings";
-            return false;
+            return stays();
         }
         // Not known, or not found by a Plasma that has yet to load its
         // panels: the widgets stay saved.
         if (!exists.has_value() || !plasmaDesktopsLoaded())
-            return false;
+            return stays();
     }
     settings.remove(dockKey);
     if (!m_panelRegistry.updatePanelChecked(panelId, {{QStringLiteral("edgeHost"), QStringLiteral("bar")},
@@ -739,9 +745,9 @@ if (!panel) {
                                                       {QStringLiteral("nativeOwnershipToken"), QString{}}}))
     {
         qWarning() << "The Plasma panel of" << panelId << "was removed but the bar could not be made";
-        return false;
+        return stays();
     }
-    return setPanelVisible(panelId, true);
+    return {{QStringLiteral("success"), setPanelVisible(panelId, true)}, {QStringLiteral("message"), QString{}}};
 }
 
 QString PanelWindow::barHostWindowsJson() const

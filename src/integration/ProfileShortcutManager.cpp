@@ -143,16 +143,18 @@ ProfileShortcutManager::ProfileShortcutManager(Lookup lookup, Apply apply, QStri
         { m_bindings.clear(); m_error = QStringLiteral("invalid-profile-shortcut-file"); return; }
         m_bindings.insert(it.key(), key);
     }
+    m_wanted = object.value("enabled").toBool();
     if (!m_native.available) m_native = nativeOperations(this);
     if (m_native.available())
     {
         m_registered = QSet<QString>(m_bindings.keyBegin(), m_bindings.keyEnd());
         QString error;
-        if (!install({}, &error)) { m_error = error; return; }
+        if (!install({}, {}, &error)) { m_error = error; return; }
     }
     for (auto it = m_bindings.begin(); it != m_bindings.end();)
         if (!m_lookup || !m_lookup(it.key())) it = m_bindings.erase(it); else ++it;
-    if (object.value("enabled").toBool()) configure(true, m_bindings);
+    m_enabled = m_wanted;
+    if (m_wanted) configure(true, m_bindings);
 }
 ProfileShortcutManager::~ProfileShortcutManager()
 {
@@ -160,7 +162,7 @@ ProfileShortcutManager::~ProfileShortcutManager()
     if (m_native.available && m_native.available())
     {
         QString error;
-        install({}, &error);
+        install({}, {}, &error);
     }
 }
 QString ProfileShortcutManager::canonicalKey(const QString &text) const
@@ -197,13 +199,15 @@ QVariantMap ProfileShortcutManager::status() const
         {QStringLiteral("errorCode"), m_error}, {QStringLiteral("conflicts"), m_conflicts},
         {QStringLiteral("lastActivation"), m_lastActivation}};
 }
-bool ProfileShortcutManager::install(const QMap<QString, QString> &bindings, QString *error)
+bool ProfileShortcutManager::install(const QMap<QString, QString> &bindings,
+    const QSet<QString> &waiting, QString *error)
 {
     for (const auto &id : std::as_const(m_registered))
         if (!m_native.remove(id, error)) return false;
     m_registered.clear();
     for (auto it = bindings.begin(); it != bindings.end(); ++it)
     {
+        if (waiting.contains(it.key())) continue;
         const auto profile = m_lookup ? m_lookup(it.key()) : std::nullopt;
         if (!profile) { *error = QStringLiteral("profile-shortcut-invalid-profile"); return false; }
         const auto conflicts = m_native.conflicts(it.key(), it.value());
@@ -249,24 +253,37 @@ QVariantMap ProfileShortcutManager::configure(bool enabled, const QMap<QString, 
     if (!m_native.available && enabled) m_native = nativeOperations(this);
     const bool available = m_native.available && m_native.available();
     if (enabled && !available) return failure(QStringLiteral("profile-shortcuts-service-unavailable"));
+    // A key another program took while Arch Dock was not running stays noted
+    // for its profile and waits; it holds up neither the other shortcuts nor
+    // a change to one of them. A key chosen now has to be free.
+    QSet<QString> waiting;
+    QVariantList taken;
     if (enabled)
         for (auto it = bindings.begin(); it != bindings.end(); ++it)
         {
             const auto conflicts = m_native.conflicts(it.key(), it.value());
-            if (!conflicts.isEmpty()) return failure(QStringLiteral("profile-shortcut-conflict"), conflicts);
+            if (conflicts.isEmpty()) continue;
+            if (!m_wanted || m_bindings.value(it.key()) != it.value())
+                return failure(QStringLiteral("profile-shortcut-conflict"), conflicts);
+            waiting.insert(it.key());
+            taken += conflicts;
         }
     const auto previous = m_enabled ? m_bindings : QMap<QString, QString>{};
+    QSet<QString> waitingBefore(previous.keyBegin(), previous.keyEnd());
+    waitingBefore.subtract(m_registered);
     QString error;
     if ((!available && !m_registered.isEmpty()) ||
-        (available && !install(enabled ? bindings : QMap<QString, QString>{}, &error)) ||
+        (available && !install(enabled ? bindings : QMap<QString, QString>{}, waiting, &error)) ||
         !persist(enabled, bindings, &error))
     {
         QString rollback;
-        if ((!available && !m_registered.isEmpty()) || (available && !install(previous, &rollback)))
+        if ((!available && !m_registered.isEmpty()) || (available && !install(previous, waitingBefore, &rollback)))
         { m_enabled = false; return failure(QStringLiteral("profile-shortcut-cleanup-incomplete")); }
         return failure(error.isEmpty() ? QStringLiteral("profile-shortcuts-service-unavailable") : error);
     }
-    m_enabled = enabled; m_bindings = bindings; m_error.clear(); m_conflicts.clear(); emit changed();
+    m_enabled = m_wanted = enabled; m_bindings = bindings;
+    m_error = waiting.isEmpty() ? QString{} : QStringLiteral("profile-shortcut-conflict");
+    m_conflicts = taken; emit changed();
     return {{QStringLiteral("success"), true}, {QStringLiteral("errorCode"), QString{}}};
 }
 QVariantMap ProfileShortcutManager::setEnabled(bool enabled) { return configure(enabled, m_bindings); }
@@ -277,21 +294,21 @@ QVariantMap ProfileShortcutManager::setBinding(const QString &id, const QString 
     const QString key = canonicalKey(text);
     if (key.isEmpty()) return failure(QStringLiteral("profile-shortcut-invalid-sequence"));
     auto bindings = m_bindings; bindings[id] = key;
-    return configure(m_enabled, bindings);
+    return configure(m_wanted, bindings);
 }
 QVariantMap ProfileShortcutManager::clearBinding(const QString &id)
 {
     if (!m_bindings.contains(id) && !m_registered.contains(id))
         return {{QStringLiteral("success"), true}, {QStringLiteral("errorCode"), QString{}}};
     auto bindings = m_bindings; bindings.remove(id);
-    return configure(m_enabled, bindings);
+    return configure(m_wanted, bindings);
 }
 void ProfileShortcutManager::refreshProfiles()
 {
     auto bindings = m_bindings;
     for (auto it = bindings.begin(); it != bindings.end();)
         if (!m_lookup || !m_lookup(it.key())) it = bindings.erase(it); else ++it;
-    if (bindings != m_bindings) configure(m_enabled, bindings);
+    if (bindings != m_bindings) configure(m_wanted, bindings);
     else emit changed();
 }
 void ProfileShortcutManager::activate(const QString &id)

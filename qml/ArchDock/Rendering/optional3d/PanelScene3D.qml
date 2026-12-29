@@ -916,8 +916,13 @@ Item {
     })
     readonly property real tileGlowAmount: tilesShown ? bounded("iconTileGlow", 0, 0, 1) : 0
     readonly property real tileGlowReach: bounded("iconTileGlowReach", 0.75, 0, 1)
-    readonly property var tileGlowRgb: PlatformGeometry.parseColour(String((sceneDefinition || ({})).iconTileGlowColor || ""))
-        || [0.5, 0.83, 1, 1]
+    // In its own colour, or else in the one chosen for the tile's border; with
+    // neither chosen it is a light blue.
+    readonly property var tileGlowRgb: {
+        const chosen = sceneDefinition || ({}), border = String(chosen.iconTileBorderColor || "").toLowerCase()
+        return PlatformGeometry.parseColour(String(chosen.iconTileGlowColor || ""))
+            || (border !== "#94a3b8" ? PlatformGeometry.parseColour(border) : null) || [0.5, 0.83, 1, 1]
+    }
     readonly property vector3d tileGlowLight: glowLight(tileGlowRgb, tileGlowAmount)
     readonly property real tileGlowSpread: 1.04 + 0.08 * tileGlowReach
     readonly property real pedestalGlowSpread: standGlowSpread(pedestalGlowReach)

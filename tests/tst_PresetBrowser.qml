@@ -22,6 +22,22 @@ TestCase {
         }
     }
 
+    // Panel Studio on a desktop whose font is larger than usual.
+    Component {
+        id: largeFontComponent
+
+        Control {
+            property alias browser: innerBrowser
+
+            width: 860
+            height: 720
+            font.pointSize: 14
+            contentItem: Runtime.PresetBrowser {
+                id: innerBrowser
+            }
+        }
+    }
+
     Component {
         id: spyComponent
 
@@ -488,6 +504,37 @@ TestCase {
         verify(!findChild(browser, "preset-delete-" + id).visible);
     }
 
+    // A card's buttons stay within the card on a desktop with a large font.
+    function test_buttonsStayWithinTheCardInALargeFont_data() {
+        return [
+            { tag: "built in", scope: "panels", preset: panelCard("panel-a"), buttons: 3 },
+            { tag: "own", scope: "user", preset: userCard("user-000000000001"), buttons: 5 }
+        ];
+    }
+
+    function test_buttonsStayWithinTheCardInALargeFont(data) {
+        const studio = createTemporaryObject(largeFontComponent, testCase);
+        verify(studio !== null);
+        studio.browser.scope = data.scope;
+        studio.browser.presets = [data.preset];
+        verify(waitForRendering(studio));
+        const shown = card(studio.browser, data.preset.id);
+        const buttons = visibleButtons(shown);
+        compare(buttons.length, data.buttons);
+        for (const button of buttons) {
+            const left = button.mapToItem(shown, 0, 0).x;
+            verify(left >= 0, button.text + " begins at " + left);
+            verify(left + button.width <= shown.width,
+                   button.text + " ends at " + (left + button.width)
+                   + " in a card " + shown.width + " wide");
+            const needed = button.implicitContentWidth + button.leftPadding
+                + button.rightPadding;
+            verify(button.width >= needed - 0.5,
+                   button.text + " is " + button.width + " wide and needs "
+                   + needed);
+        }
+    }
+
     function test_userCardsCanBeRenamedDuplicatedAndDeleted() {
         const browser = createBrowser({
             scope: "user",
@@ -542,6 +589,16 @@ TestCase {
         browser.forceActiveFocus();
         keyClick(Qt.Key_Escape);
         compare(studioWindow.closings, 1);
+        // So it does from the question's buttons, for either question.
+        for (const question of ["preset-rename-", "preset-delete-"]) {
+            clickToReveal(browser, question + id);
+            findChild(browser, "preset-cancel-action").forceActiveFocus();
+            keyClick(Qt.Key_Escape);
+            verify(!pending.visible, question);
+            compare(studioWindow.closings, 1, question);
+        }
+        compare(renamed.count, 2);
+        compare(removed.count, 0);
 
         mouseClick(findChild(browser, "preset-duplicate-" + id));
         compare(duplicated.count, 1);

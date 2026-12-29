@@ -34,6 +34,7 @@ private slots:
     void sessionTransitionsCommitAndExactRollback();
     void sessionGuardsAndReplacement();
     void sessionTemporaryConversionAndFailureCleanup();
+    void aPanelMovedToAnotherDesktopIsFollowed();
     void sessionIconIsolationAndUserActions();
     void sessionInterruptionsKeepRecoverableEvidence();
     void aPanelWithMuchOnItCanBeTried();
@@ -500,6 +501,8 @@ struct PreviewHarness
     bool ownedTemporaryHost = false;
     QString hostToken;
     int hostWidth = 720;
+    // The desktop its panel stands on, after its owner moved it there.
+    std::optional<int> movedTo;
     int creates = 0;
     int applications = 0;
     int restores = 0;
@@ -601,8 +604,19 @@ struct PreviewHarness
             if (!createSuccess && error) *error = QStringLiteral("create-failed");
             return createSuccess;
         };
+        ops.followHost = [this](auto &record, auto &draft)
+        {
+            if (!movedTo) return false;
+            draft.candidatePanel.host.freeDesktopContainmentId = record.containmentId = *movedTo;
+            return true;
+        };
         ops.applyHost = [this](const auto &, const auto &candidate, QString *error)
         {
+            if (movedTo && candidate.host.freeDesktopContainmentId != *movedTo)
+            {
+                if (error) *error = QStringLiteral("preview-host-not-verified");
+                return false;
+            }
             ++applications;
             hostWidth = candidate.placement.width;
             if (onApply) onApply();
@@ -932,6 +946,62 @@ void PresetPreviewSessionTest::sessionTemporaryConversionAndFailureCleanup()
         }
         else QVERIFY(!harness.ownedTemporaryHost);
     }
+}
+
+// A new panel on trial dragged onto another screen: the next change of the
+// trial finds it there, and so do the journal and Apply.
+void PresetPreviewSessionTest::aPanelMovedToAnotherDesktopIsFollowed()
+{
+    for (const bool changed : {false, true})
+    {
+        QTemporaryDir temporary;
+        PreviewHarness harness(temporary.path());
+        PresetPreviewSession session(harness.operations(), harness.journalPath(), harness.defaultsPath());
+        harness.session = &session;
+        QVERIFY(session.beginPreview(harness.request(true)).value(QStringLiteral("success")).toBool());
+        harness.movedTo = 99;
+        if (changed)
+        {
+            const auto updated = session.updateDraft({{QStringLiteral("opacity"), 0.5}});
+            QVERIFY2(updated.value(QStringLiteral("success")).toBool(),
+                     qPrintable(updated.value(QStringLiteral("errorCode")).toString()));
+            const auto record = PresetPreviewRecovery(harness.journalPath()).load();
+            QVERIFY(record);
+            QCOMPARE(record->containmentId, 99);
+            QCOMPARE(record->phase, QStringLiteral("ACTIVE"));
+        }
+        QVERIFY(session.applyAsActive().value(QStringLiteral("success")).toBool());
+        QVERIFY(harness.adopted);
+        QCOMPARE(harness.adopted->host.freeDesktopContainmentId, 99);
+        QCOMPARE(harness.removals, 0);
+    }
+    // So does the next preset tried on a panel that stays: it is prepared
+    // from the panel as it stands by then.
+    QTemporaryDir temporary;
+    PreviewHarness harness(temporary.path());
+    auto operations = harness.operations();
+    QStringList steps;
+    operations.followHost = [&, follow = operations.followHost](auto &record, auto &draft)
+    {
+        steps.append(QStringLiteral("follow"));
+        if (!follow(record, draft)) return false;
+        harness.original.host.freeDesktopContainmentId = *harness.movedTo;
+        harness.stored.host = harness.original.host;
+        return true;
+    };
+    operations.prepare = [&, prepare = operations.prepare](const auto &request, QString *error)
+    {
+        steps.append(QStringLiteral("prepare"));
+        return prepare(request, error);
+    };
+    PresetPreviewSession session(operations, harness.journalPath(), harness.defaultsPath());
+    harness.session = &session;
+    QVERIFY(session.beginPreview(harness.request()).value(QStringLiteral("success")).toBool());
+    QCOMPARE(steps, QStringList{QStringLiteral("prepare")});
+    harness.movedTo = 99;
+    const auto next = session.beginPreview(harness.request());
+    QVERIFY2(next.value(QStringLiteral("success")).toBool(), qPrintable(next.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(steps.mid(1), QStringList({QStringLiteral("follow"), QStringLiteral("prepare")}));
 }
 
 void PresetPreviewSessionTest::sessionIconIsolationAndUserActions()

@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QRectF>
 #include <QString>
+#include <QTimer>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
@@ -99,6 +100,7 @@ private:
     std::shared_ptr<const ArchDock::IconObjectMesh> m_mesh;
     QString m_name;
     bool m_followsTheme = false;
+    QTimer m_newColours;
     bool m_looking = false;
     bool m_making = false;
     std::shared_ptr<std::atomic<int>> m_wanted = std::make_shared<std::atomic<int>>(0);

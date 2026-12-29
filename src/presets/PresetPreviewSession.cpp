@@ -118,6 +118,17 @@ bool PresetPreviewSession::journal(const QString &phase, QString *error)
     return m_recovery.save(m_prepared->record, error);
 }
 
+void PresetPreviewSession::followHost()
+{
+    if (!m_prepared || !m_operations.followHost ||
+        !m_operations.followHost(m_prepared->record, m_prepared->draft)) return;
+    // A recovery looks for the panel by its mark: the step itself tells when
+    // the journal cannot be written.
+    QString ignored;
+    const bool saved = journal(m_prepared->record.phase, &ignored);
+    Q_UNUSED(saved);
+}
+
 QVariantMap PresetPreviewSession::beginPreview(const QVariantMap &request)
 {
     // While an update runs nothing is changed (UpdateHold), so the restart
@@ -130,6 +141,9 @@ QVariantMap PresetPreviewSession::beginPreview(const QVariantMap &request)
     const QString guardError = m_operations.guard
         ? m_operations.guard(request.value(QStringLiteral("panelId")).toString()) : QString{};
     if (!guardError.isEmpty()) return outcome(false, guardError);
+    // The panel tried on may have been dragged to another screen: the next
+    // trial starts from where it stands now.
+    if (active()) followHost();
     QString error;
     auto prepared = m_operations.prepare ? m_operations.prepare(request, &error) : std::nullopt;
     if (!prepared) return outcome(false, error.isEmpty() ? QStringLiteral("preview-unavailable") : error);
@@ -219,6 +233,7 @@ QVariantMap PresetPreviewSession::updateDraft(const QVariantMap &customizations)
     if (!active()) return outcome(false, QStringLiteral("preview-not-active"));
     const QString guardError = guard();
     if (!guardError.isEmpty()) return outcome(false, guardError);
+    followHost();
     QString error;
     auto draft = m_prepared->record.kind == QStringLiteral("scene3d")
         ? PresetApplication::prepareSceneEdit(m_prepared->draft.previousPanel,
@@ -279,6 +294,7 @@ QVariantMap PresetPreviewSession::applyAsActive()
     if (!active()) return outcome(false, QStringLiteral("preview-not-active"));
     const QString guardError = guard();
     if (!guardError.isEmpty()) return outcome(false, guardError);
+    followHost();
     QString error;
     transition(State::Committing);
     if (!journal(QStringLiteral("COMMITTING"), &error))
@@ -378,6 +394,7 @@ QVariantMap PresetPreviewSession::restoreBuiltInDefaults()
         return outcome(false, QStringLiteral("scene-edit-has-no-preset"));
     const QString guardError = guard();
     if (!guardError.isEmpty()) return outcome(false, guardError);
+    followHost();
     QString error;
     auto restored = m_operations.restoreBuiltIn ? m_operations.restoreBuiltIn(*m_prepared, &error) : std::nullopt;
     if (!restored) return outcome(false, error.isEmpty() ? QStringLiteral("no-built-in-source") : error);

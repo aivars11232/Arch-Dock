@@ -579,6 +579,24 @@ function pedestalMotionReach(animation, layout, size) {
              across: width / 2 * pedestalMotionAmount(animation, "grow") + height * Math.sin(tip) };
 }
 
+// How far a stand's own turning takes its drawn outline (pedestalOutline) up
+// or down past where it is at rest, in its own units: the most of it, whatever
+// the beat. A wobble tips it 10 degrees to and fro; a square one that spins
+// shows its corners.
+function pedestalTurnRoom(animation, kind, thickness, tilt) {
+    if (animation === "wobble") {
+        const rest = pedestalOutline(kind, thickness, tilt)
+        let room = 0
+        for (let tip = -10; tip <= 10; tip += 2.5) {
+            const tipped = pedestalOutline(kind, thickness, tilt + tip)
+            room = Math.max(room, tipped.top - rest.top, rest.bottom - tipped.bottom)
+        }
+        return room
+    }
+    return animation !== "spin" && animation !== "float" ? 0
+        : (pedestalShapeReach(kind) - pedestalShapeWidest(kind)) * Math.sin(tilt * Math.PI / 180)
+}
+
 // A flat stand's measures in pixels for an icon of `size` (the flat
 // painter's and a folder opening's): the stand seen `pedestalViewAngle`
 // degrees from above (default `pedestalTilt2D`), or `pedestalSeenAngle`

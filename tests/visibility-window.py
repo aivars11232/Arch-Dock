@@ -125,7 +125,7 @@ def instrument_interaction_stage(stage):
 ''')
     import json
     # Where a free panel stands on the screen as it reports itself.
-    insert("main.qml", "root.commandedMove = false", '''
+    insert("main.qml", "movingItself = false\n                root.commandedMove = false", '''
                 console.warn("ArchDockInteraction " + JSON.stringify({kind: "areaReport", panel: root.panelId,
                     place: (() => { const p = root.mapToItem(null, 0, 0); return [p.x, p.y]; })()}));
 ''')

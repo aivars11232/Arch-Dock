@@ -39,6 +39,8 @@ Item {
     // How long the bar may be at most before the free room between what stands
     // on it gives way, set by the bar host (0: not known).
     property int mostLong: 0
+    // And how long it can be there at all, beside the other bars on its edge.
+    property int roomLong: 0
     // Whether the bar hides at times, set by the bar host.
     property bool hides: false
     readonly property int reachPast: barThickness > 0
@@ -80,6 +82,8 @@ Item {
         containment.anchors.fill = root
         if (containment.mostLong !== undefined)
             containment.mostLong = Qt.binding(() => root.mostLong)
+        if (containment.roomLong !== undefined)
+            containment.roomLong = Qt.binding(() => root.roomLong)
         containment.anchors.leftMargin = Qt.binding(() => (root.vertical ? 0 : root.roomBefore)
             + (root.edge === "right" ? root.reachPast : 0) + (root.edge === "left" ? root.edgeGap : 0))
         containment.anchors.rightMargin = Qt.binding(() => (root.vertical ? 0 : root.roomAfter)

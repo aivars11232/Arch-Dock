@@ -14,7 +14,10 @@ namespace ArchDockTest
 // where Arch Dock depends on it: one just made starts at the size asked for
 // and grows to what its panel draws a moment later, it takes the place given
 // in its auditionRestoreGeometry setting, and Plasma keeps two widgets off
-// one place. It has no Plasma panels.
+// one place. In Plasma's edit mode it tells a widget's place as drawn then, on
+// a smaller desktop, and while another activity shows, on a desktop that waits
+// a screen's width to the left and is on no screen. A second desktop (number
+// 2) holds what its owner drags onto another screen. It has no Plasma panels.
 class FakePlasmaDesktop final
 {
 public:
@@ -29,9 +32,11 @@ var looks = {};
 var widgets = [];
 var leaving = [];
 var nextId = 70;
+var editing = false;
+var beside = 0;
 function keepOff(widget) {
     for (const other of widgets) {
-        if (other === widget || other.going) continue;
+        if (other === widget || other.going || other.desktop !== widget.desktop) continue;
         if (widget.x < other.x + other.w && other.x < widget.x + widget.w &&
             widget.y < other.y + other.h && other.y < widget.y + widget.h) {
             widget.x = other.x + other.w;
@@ -44,7 +49,7 @@ function makeWidget(type, x, y, w, h) {
     const groups = {};
     let group = 'General';
     let seen = false;
-    const widget = { id: nextId++, type: type, x: x, y: y, w: w, h: h, going: false };
+    const widget = { id: nextId++, type: type, x: x, y: y, w: w, h: h, going: false, desktop: 1 };
     widget.values = function() { return groups[group] || (groups[group] = {}); };
     widget.look = function() { return looks[String((groups.General || {}).panelId || '')] || { w: 0, h: 0 }; };
     widget.grow = function() {
@@ -59,7 +64,10 @@ function makeWidget(type, x, y, w, h) {
         set: function(path) { group = String(path[0]); }
     });
     Object.defineProperty(widget, 'geometry', { get: function() {
-        const now = { x: widget.x, y: widget.y, width: widget.w, height: widget.h };
+        const now = editing
+            ? { x: 64 + 0.9 * widget.x, y: 36 + 0.9 * widget.y, width: 0.9 * widget.w, height: 0.9 * widget.h }
+            : { x: widget.x, y: widget.y, width: widget.w, height: widget.h };
+        if (widget.desktop === 1) now.x += beside;
         if (seen) return now;
         seen = true;
         widget.grow();
@@ -90,14 +98,22 @@ function makeWidget(type, x, y, w, h) {
 }
 function takeAway(id) { widgets = widgets.filter(function(widget) { return widget.id !== id; }); }
 function find(id) { return widgets.find(function(widget) { return widget.id === Number(id); }) || null; }
-const desktop = {
-    id: 1, screen: 0,
-    widgets: function(type) { return widgets.filter(function(widget) { return widget.type === type; }); },
-    widgetById: find,
-    addWidget: makeWidget
-};
-function desktops() { return [desktop]; }
-function desktopById(id) { return Number(id) === 1 ? desktop : null; }
+function makeDesktop(id, screen) {
+    return {
+        id: id, screen: screen,
+        widgets: function(type) {
+            return widgets.filter(function(widget) { return widget.type === type && widget.desktop === id; });
+        },
+        widgetById: function(widget) { const found = find(widget); return found && found.desktop === id ? found : null; },
+        addWidget: makeWidget
+    };
+}
+// (A const would be gone in the next script.)
+var desktop = makeDesktop(1, 0), otherDesktop = makeDesktop(2, 1);
+function desktops() {
+    return widgets.some(function(widget) { return widget.desktop === 2; }) ? [desktop, otherDesktop] : [desktop];
+}
+function desktopById(id) { return desktops().find(function(one) { return one.id === Number(id); }) || null; }
 function desktopForScreen(screen) { return Number(screen) === 0 ? desktop : null; }
 var panelList = [];
 function panels() { return panelList; }
@@ -195,6 +211,23 @@ function standing(panelId) {
     {
         run(QStringLiteral("(function(widget) { widget.x = %2; widget.y = %3; })(find(%1));")
                 .arg(widgetOf(panelId)).arg(place.x()).arg(place.y()));
+    }
+
+    // Its owner drags the panel's widget onto the other screen's desktop.
+    void dragToOtherScreen(const QString &panelId, const QPoint &place)
+    {
+        run(QStringLiteral("find(%1).desktop = 2;").arg(widgetOf(panelId)));
+        move(panelId, place);
+    }
+
+    // Plasma's edit mode, opened or left.
+    void setEditMode(bool on) { run(QStringLiteral("editing = %1;").arg(on ? QStringLiteral("true") : QStringLiteral("false"))); }
+
+    // The desktop's activity, left for another one (its desktop stands `beside`
+    // the screen's start then) or gone back to.
+    void setActivityLeft(bool left, int beside = -800)
+    {
+        run(QStringLiteral("beside = %1; desktop.screen = %2;").arg(left ? beside : 0).arg(left ? -1 : 0));
     }
 
     // Its owner removes a widget: it no longer shows, and Plasma keeps it

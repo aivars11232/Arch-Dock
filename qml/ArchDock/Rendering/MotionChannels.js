@@ -238,6 +238,21 @@ function turnMatrix(angle, itemWidth, itemHeight, viewDistance) {
     return fromOrigin.times(perspective).times(turn).times(toOrigin);
 }
 
+// How many times as fast as declared the icons' motions run: a profile's
+// timings are for a cycle of 170 ms.
+function profileSpeed(duration, speed) {
+    return 170 / Math.max(1, number(duration, 0) || 170) * Math.max(0.2, number(speed, 0) || 1);
+}
+
+// Whether a track turns something the whole way round, once or more, and starts
+// again from there. A part of such a turn would jump back at its end, so the
+// user's intensity leaves it whole.
+function turnsWhole(property, track) {
+    var turn = number(track.to, 0) - number(track.from, 0);
+    return ["rotate-x", "rotate-y", "rotate-z", "orbit", "spiral", "path-rotation"].indexOf(String(property)) >= 0
+        && String(track.direction || "normal") !== "alternate" && turn !== 0 && turn % 360 === 0;
+}
+
 // The largest displacement, in logical units, the given profiles can reach at
 // the given intensity. Hosts use it to reserve headroom so an effect is not
 // clipped by the panel it lives in.
@@ -321,7 +336,7 @@ function maximumTurnReach(profiles, intensity) {
                 continue;
             var trackScale = clamp(number(track.intensityScale, 1), 0, 10);
             var amplitude = Math.max(Math.abs(number(track.from, 0)), Math.abs(number(track.to, 0)));
-            widest = Math.max(widest, amplitude * strength * trackScale);
+            widest = Math.max(widest, turnsWhole("rotate-z", track) ? amplitude : amplitude * strength * trackScale);
         }
     }
     if (widest >= 45)

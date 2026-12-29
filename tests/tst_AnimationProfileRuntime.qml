@@ -327,6 +327,19 @@ TestCase {
         compare(halfTilt.tracks[0].from, -7)
         compare(halfTilt.tracks[0].to, 7)
 
+        // A whole turn stays one: a part of it would jump back at each end.
+        for (const [property, from, to] of [["rotate-z", 0, 360], ["rotate-y", 360, 0], ["orbit", 0, 360], ["spiral", 0, -720]])
+            for (const intensity of [0.5, 0.9, 1.5]) {
+                const turn = Runtime.compose([profile({ id: "turn", tracks: [
+                    track({ id: "a", property: property, from: from, to: to, repeat: -1 }),
+                    track({ id: "b", property: "path-radius", from: 0.2, to: 0.2, repeat: -1 })] })],
+                    { hovered: true, intensity: intensity }, {}).tracks.find(one => one.property === property)
+                compare(turn.from + " " + turn.to, from + " " + to, property + " at " + intensity)
+            }
+        const half = Runtime.compose([profile({ id: "half", tracks: [track({ id: "h", property: "rotate-z", from: 0, to: 180 })] })],
+                                     { hovered: true, intensity: 0.5 }, {})
+        compare(half.tracks[0].to, 90)
+
         // Scale narrows towards its resting value of 1, not towards zero.
         const halfSwell = Runtime.compose(
             [profile({

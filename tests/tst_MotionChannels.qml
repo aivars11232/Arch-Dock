@@ -377,6 +377,19 @@ TestCase {
         }
     }
 
+    // Every step of the speed slider and of the duration tells.
+    function test_profileSpeedFollowsDurationAndSpeed() {
+        fuzzy(MotionChannels.profileSpeed(170, 1), 1, "as declared")
+        fuzzy(MotionChannels.profileSpeed(undefined, undefined), 1, "nothing set")
+        fuzzy(MotionChannels.profileSpeed(170, 3), 3, "fastest")
+        fuzzy(MotionChannels.profileSpeed(80, 3), 170 / 80 * 3, "fastest and short")
+        fuzzy(MotionChannels.profileSpeed(500, 0.2), 0.068, "slowest and long")
+        for (const duration of [80, 170, 500, 1200])
+            for (let step = 3; step <= 30; ++step)
+                verify(MotionChannels.profileSpeed(duration, step / 10) > MotionChannels.profileSpeed(duration, (step - 1) / 10),
+                       duration + " at " + step / 10)
+    }
+
     // How much farther a turn makes a square tile reach: Spin and Idle
     // rotate the whole way round, Swing by 14 degrees; a picture turning on
     // its tile leaves the tile where it is.
@@ -390,6 +403,7 @@ TestCase {
         fuzzy(MotionChannels.maximumTurnReach([swing], 1), Math.cos(fourteen) + Math.sin(fourteen), "swing")
         fuzzy(MotionChannels.maximumTurnReach([swing], 2), Math.cos(2 * fourteen) + Math.sin(2 * fourteen),
               "swing at twice the intensity")
+        fuzzy(MotionChannels.maximumTurnReach([spin], 0.1), Math.SQRT2, "a whole turn stays one")
         compare(MotionChannels.maximumTurnReach([glyphOnly], 1), 1)
         compare(MotionChannels.maximumTurnReach([], 1), 1)
         compare(MotionChannels.maximumTurnReach([{ id: "broken", valid: false, tracks: spin.tracks }], 1), 1)

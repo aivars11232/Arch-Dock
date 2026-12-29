@@ -19,6 +19,7 @@
 #include "themes/ThemePackage.h"
 #include "persistence/ConfigurationBackup.h"
 #include "persistence/FollowedPath.h"
+#include "persistence/MovedData.h"
 #include "persistence/PanelNumberStore.h"
 
 #include <QColor>
@@ -807,6 +808,20 @@ struct OtherWay
     ArchDock::CapabilityResolution resolution;
 };
 
+// A panel that wears a blade closes into its hilt along either side, under
+// every look that draws it: a look with a 3D scene of its own does not.
+void takeWaysOfTheHilt(ArchDock::ThemeCapabilityProfile &look, const ArchDock::PanelDefinition &panel)
+{
+    if (look.rendererTiers.contains(ArchDock::RendererTier::True3D)
+        || !ArchDock::decorationHasHilt(
+            panel.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()))
+        return;
+    look.decorationMechanisms = {
+        ArchDock::PanelPresentationMechanism::CollapseHorizontal,
+        ArchDock::PanelPresentationMechanism::CollapseVertical,
+    };
+}
+
 // How a panel closes under a theme refused for nothing but the panel's own
 // way of closing. Nothing when it was refused for something else, or taken.
 std::optional<OtherWay> otherWayToClose(const ArchDock::CapabilityResolution &refused, const QVariantMap &panel,
@@ -1057,14 +1072,7 @@ PanelRegistry::themeCapabilityProfile(
     {
         return profile;
     }
-    if (ArchDock::decorationHasHilt(
-            definition.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()))
-    {
-        profile->decorationMechanisms = {
-            ArchDock::PanelPresentationMechanism::CollapseHorizontal,
-            ArchDock::PanelPresentationMechanism::CollapseVertical,
-        };
-    }
+    takeWaysOfTheHilt(*profile, definition);
     const bool generic =
         genericScene3D(definition, catalogTheme(themeIdFor(definition)), {}).has_value();
     if (!generic && definition.surface.rendererTier != QStringLiteral("true3d"))
@@ -3034,6 +3042,29 @@ bool PanelRegistry::removePanel(const QString &panelId)
     return true;
 }
 
+bool PanelRegistry::listPanelBefore(const QString &panelId, const QString &followingId)
+{
+    const QStringList listed = panelIds();
+    const qsizetype from = listed.indexOf(panelId), to = listed.indexOf(followingId);
+    if (from < 0 || to < 0 || from == to)
+    {
+        return false;
+    }
+    if (from + 1 == to)
+    {
+        return true;
+    }
+    const auto previousPanels = m_panels;
+    m_panels.move(from, from < to ? to - 1 : to);
+    if (!saveChecked())
+    {
+        m_panels = previousPanels;
+        return false;
+    }
+    changed(previousPanels.at(from).value(QStringLiteral("edge")).toString() != QStringLiteral("free"));
+    return true;
+}
+
 QVariantMap PanelRegistry::importPicture(const QUrl &sourceUrl) const
 {
     const auto failure = [](const QString &message) {
@@ -3133,7 +3164,7 @@ bool PanelRegistry::importTheme(const QString &panelId, const QUrl &sourceUrl)
     }
 
     QString capabilityError;
-    const std::optional<ArchDock::ThemeCapabilityProfile> themeProfile =
+    std::optional<ArchDock::ThemeCapabilityProfile> themeProfile =
         ArchDock::PanelCapabilityResolver::themeProfileFromVariantMap(
             loaded.package->definition().toVariantMap(), &capabilityError);
     std::optional<ArchDock::PanelDefinition> capabilityDefinition =
@@ -3157,6 +3188,12 @@ bool PanelRegistry::importTheme(const QString &panelId, const QUrl &sourceUrl)
     // The package is drawn by its own renderer, not by that of the look it
     // replaces (`rendererTier` below).
     capabilityDefinition->surface.rendererTier.clear();
+    // A picture, or a package of version 1, says nothing of closing: the panel
+    // goes on closing as under the plain look, which draws it.
+    if (loaded.package->sourceVersion() < 2)
+        themeProfile->presentationMechanisms =
+            ArchDock::PanelCapabilityResolver::legacyThemeProfile(*capabilityDefinition).presentationMechanisms;
+    takeWaysOfTheHilt(*themeProfile, *capabilityDefinition);
     ArchDock::CapabilityResolution capabilityResolution = resolvedUnder(*capabilityDefinition, *themeProfile);
     const auto otherWay = otherWayToClose(capabilityResolution, capabilityDefinition->toLegacyMap(), *themeProfile);
     if (otherWay)
@@ -4052,6 +4089,7 @@ void PanelRegistry::load()
                 || lightNeedsBackup;
             const auto source = sourceRecords.at(index).toObject();
             needsBackup = normalizeFreeHostRecord(&probe) || needsBackup;
+            needsBackup = ArchDock::followMovedData(probe) || needsBackup;
             needsBackup = migrateLegacyThemePackage(&probe) || needsBackup;
             namesNeedBackup = (oldNamesDue && !probe.value(QStringLiteral("builtIn")).toBool() &&
                 ArchDock::panelNameIsOldDefault(probe.value(QStringLiteral("name")).toString())) || namesNeedBackup;
@@ -4124,6 +4162,8 @@ void PanelRegistry::load()
                         << "goes back to the instant 3D icon relief and medium 3D quality.";
                 lightRewrite = true;
             }
+            // Before its artwork is judged: one that is not found is dropped.
+            compatibilityRewriteRequired = ArchDock::followMovedData(panel) || compatibilityRewriteRequired;
             QString migrationError;
             compatibilityRewriteRequired = migrateLegacyThemePackage(&panel, &migrationDirectories, &migrationError) ||
                 compatibilityRewriteRequired;

@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.kirigami as Kirigami
 import ArchDock.Rendering 1.0
 
 TestCase {
@@ -226,6 +227,30 @@ TestCase {
         wait(50)
         verify(view.active && view.item === kept)
         scene.parent = testCase
+    }
+
+    // Some icons of a theme are drawn in the colour scheme's accent colour: in
+    // another one the picture its solid wears is taken anew. An icon of a file
+    // stays as it is.
+    function test_solidFollowsTheAccentColour_data() {
+        return [{ tag: "theme's icon", icon: "application-x-executable", follows: true },
+                { tag: "file", icon: String(Qt.resolvedUrl("fixtures/pictures/red-blue.png")), follows: false }]
+    }
+    function test_solidFollowsTheAccentColour(data) {
+        const scene = createScene({ solidOnFlat: true, solidDepth: 0.5, solidRelief: "rounded",
+                                    entry: { appId: "org.example.app", displayName: "Example", iconName: data.icon } })
+        compare(scene.resolvedIconSource, data.icon)
+        scene.Kirigami.Theme.inherit = false
+        tryVerify(() => scene.solidPictureUrl.length > 0, 5000)
+        wait(400)
+        const picture = scene.solidPictureUrl
+        scene.Kirigami.Theme.highlightColor = "#e03010"
+        if (data.follows) {
+            tryVerify(() => scene.solidPictureUrl !== picture, 5000, "a picture in the new colour")
+        } else {
+            wait(500)
+            compare(scene.solidPictureUrl, picture)
+        }
     }
 
     // A 3D icon follows the way its picture is laid out: another size on its
@@ -574,6 +599,59 @@ TestCase {
         }
         scene.tileSettings = ({ iconTileGlow: 0.5 })
         verify(scene.tileGlowActive, "a plain tile glows")
+    }
+
+    // A tile that holds a large icon whole reaches out of the icon's place, and
+    // further as it moves. Its glow is drawn from a picture: that holds the
+    // whole tile, and leaves it where it stands without a glow.
+    function test_aGlowingTileIsHeldWhole() {
+        const tile = glow => ({ iconTileMode: "custom", iconTileIconScale: 150, iconTileGlow: glow, iconTileGlowReach: 0 })
+        const scene = createScene({ logicalSize: 128, tileShape: "circle", tileSettings: tile(0),
+                                    iconSource: String(Qt.resolvedUrl("fixtures/pictures/red-blue.png")) })
+        const frame = findChild(scene, "icon-tile-glow"), drawn = findChild(scene, "icon-custom-tile")
+        verify(frame !== null && drawn !== null && drawn.visible)
+        for (const motion of [{}, { scale: 1.3 }, { scaleX: 1.2, x: 14, y: -9 }]) {
+            scene.tileMotion = motion
+            scene.tileSettings = tile(0)
+            const place = drawn.mapToItem(scene, 0, 0, drawn.width, drawn.height)
+            verify(place.x < 0 && place.y < 0, "out of its place: " + place)
+            scene.tileSettings = tile(0.5)
+            verify(frame.layer.enabled)
+            const glowing = drawn.mapToItem(scene, 0, 0, drawn.width, drawn.height)
+            for (const part of ["x", "y", "width", "height"]) fuzzyCompare(glowing[part], place[part], 1e-3)
+            const held = drawn.mapToItem(frame, 0, 0, drawn.width, drawn.height)
+            verify(held.x >= 0 && held.y >= 0 && held.x + held.width <= frame.width && held.y + held.height <= frame.height,
+                   JSON.stringify(motion) + ": " + held + " in " + frame.width + " x " + frame.height)
+        }
+    }
+
+    // A stand that tips or spins is painted whole: every corner of it lies in
+    // its canvas, and the stand and what is under it keep their places.
+    function test_aTurningStandIsPaintedWhole_data() {
+        const rows = []
+        for (const shape of ["disc", "ring", "saucer", "halo", "plate", "bowl", "column", "projector", "projector-round"])
+            for (const [motion, angle] of [["wobble", 20], ["wobble", 60], ["spin", 20], ["float", 20]])
+                rows.push({ tag: shape + " " + motion + " at " + angle, shape: shape, motion: motion, angle: angle })
+        return rows
+    }
+    function test_aTurningStandIsPaintedWhole(data) {
+        const settings = motion => ({ pedestalShape: data.shape, pedestalSize: 2, pedestalViewAngle: data.angle,
+                                      pedestalAnimation: motion })
+        const scene = createScene({ logicalSize: 96, tileSettings: settings("none") })
+        const layer = findChild(scene, "icon-layer-pedestal")
+        verify(layer !== null && scene.pedestalDrawn)
+        const foot = scene.standDrawnBottom, middle = layer.mapToItem(scene, 0, layer.height / 2).y
+        scene.tileSettings = settings(data.motion)
+        fuzzyCompare(scene.standDrawnBottom, foot, 1e-6)
+        fuzzyCompare(layer.mapToItem(scene, 0, layer.height / 2).y, middle, 1e-6)
+        let least = Infinity, most = -Infinity
+        for (let step = 0; step < 16; ++step) {
+            const tip = data.motion === "wobble" ? -10 + step * 20 / 15 : 0
+            const spin = data.motion === "wobble" ? 0 : step * Math.PI / 8
+            for (const face of layer.project(data.angle + tip, spin))
+                for (const corner of face.corners) { least = Math.min(least, corner[1]); most = Math.max(most, corner[1]) }
+        }
+        verify(least >= 0 && most <= layer.height, least + " to " + most + " in " + layer.height)
     }
 
     // An icon made larger or moved on its tile lies whole in the layer that a

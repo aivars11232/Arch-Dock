@@ -7,10 +7,10 @@
     const TrayOrder = new Function(trayOrder.replace(".pragma library", "") + "\nreturn { keys, arranged, moved, kept }")()
     const body = name => source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{\\n([\\s\\S]*?)\\n    \\}\\n"))
         || source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{(.*)\\}\\n"))
-    const worked = name => source.match(new RegExp("\\n    readonly property var " + name + ": \\{\\n([\\s\\S]*?)\\n    \\}\\n"))[1]
+    const worked = name => source.match(new RegExp("\\n    readonly property (?:var|real) " + name + ": \\{\\n([\\s\\S]*?)\\n    \\}\\n"))[1]
     const names = ["clearOf", "leadOf", "wholeRoom", "roomAfter", "keptGaps", "savedGaps", "ownGaps", "heldBack", "pieceGaps", "drawnSpans",
                    "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd", "glassGap", "leastRoom", "glassParts",
-                   "borderUnder", "withParts", "seenGaps"]
+                   "borderUnder", "withParts", "seenGaps", "takeIconFit"]
     // The bubbles of glass its widgets stand on: "off", "one", "together" or "each".
     let glass = "off"
 
@@ -76,8 +76,34 @@
         get("firstSlot", () => root.inRow()[0])
         for (const name of names)
             root[name] = new Function("root", "row", "Plasmoid", "Qt", "return function(" + body(name)[1] + ") {" + body(name)[2] + "\n}")(root, row, Plasmoid, Qt)
-        const room = new Function("root", "row", worked("rowRoom"))
-        get("rowRoom", () => room(root, row))
+        const laid = new Function("root", "row", worked("rowLaid"))
+        get("rowLaid", () => laid(root, row))
+        get("rowRoom", () => root.rowLaid.room)
+        // Its groups of icons drawn as small as they have to be (`whole`: how long
+        // one is with its icons as large as they are set), and the dock's gap and
+        // its room before them with them.
+        const asked = new Function("row", "roomSpare", worked("iconFitAsked"))
+        const spare = new Function("roomLong", "addSpotLong", "rowLaid", "return " + source.match(/\n    readonly property real roomSpare: (.*)\n/)[1])
+        Object.assign(root, { roomLong: 0, iconFit: 1 })
+        get("roomSpare", () => spare(root.roomLong, root.addSpotLong, root.rowLaid))
+        get("iconFitAsked", () => asked(row, root.roomSpare))
+        get("groupWholes", () => row.children.filter(slot => slot.group).reduce((wholes, slot) => Object.assign(wholes, { [slot.token]: slot.wholeAlong }), {}))
+        root.settle = function(room) {
+            root.roomLong = room
+            root.lay()
+            for (let turn = 1; turn < 60; ++turn) {
+                const fit = root.iconFit
+                root.takeIconFit()
+                for (const slot of row.children.filter(slot => slot.whole))
+                    slot.ownAlong = slot.whole * root.iconFit
+                root.iconGap = 8 * root.iconFit
+                root.groupLead = 20 * root.iconFit
+                root.lay()
+                if (root.iconFit === fit)
+                    return turn
+            }
+            return Infinity
+        }
         // (`putBetween`: something was put between two others that came from or
         // to behind one that is hidden with free room of its own; `headed`: on a
         // look, with one that is hidden as the row's first, behind which a button
@@ -96,7 +122,7 @@
         root.kept = kept
         root.slot = token => row.children.find(slot => slot.token === token)
         root.add = function(widget) {
-            const slot = Object.assign({ trail: 0, editRoom: 0, group: false, spacer: false, filler: false, takesNoRoom: false, away: false, visible: true,
+            const slot = Object.assign({ get wholeAlong() { return this.whole || this.ownAlong }, get minimumAlong() { return this.least || this.ownAlong }, trail: 0, editRoom: 0, group: false, spacer: false, filler: false, takesNoRoom: false, away: false, visible: true,
                                          glassed: glass !== "off" && !widget.group && !widget.piece,
                                          plasmaApplet: widget.group ? null : { id: Number(widget.token) } }, widget)
             Object.defineProperty(slot, "place", { get: () => root.sequence.indexOf(slot.token) })
@@ -146,7 +172,7 @@
             kept.Arrangement = kept.Arrangement.split(";").filter(other => other !== token).join(";")
             root.lay()
         }
-        root.resize = function(length) { root.barLong = root.mostLong = length; return root.lay() }
+        root.resize = function(length) { root.barLong = root.mostLong = root.roomLong = length; return root.lay() }
         root.plan = function(slot, shift) { return root.planMove(slot, shift, slot.from + slot.width / 2 + shift) }
         root.state = () => root.lay() + " (" + kept.Arrangement + ", " + kept.AppletGaps + ", " + root.appletOrder.join(" ") + ")"
         for (const widget of widgets)
@@ -173,6 +199,7 @@
                 widgets.push(kind === 2 ? { token: "group:" + id, ownAlong: long, group: true } : { token: String(id), ownAlong: long })
         }
         const made = bar(1920, widgets.map(widget => widget.token).join(";"), "", widgets), gaps = {}
+        made.roomLong = 1920
         made.flipped = any(3) === 0
         const save = () => { made.kept.AppletGaps = made.sequence.filter(token => gaps[token]).map(token => token + ":" + gaps[token]).join(";"); made.lay() }
         for (const widget of widgets.slice(1, -1))
@@ -203,6 +230,7 @@
             made.without = bar(1920, rest.map(widget => widget.token).join(";"), rest.filter(widget => own[widget.token])
                 .map(widget => widget.token + ":" + own[widget.token]).join(";"), rest)
             made.without.flipped = made.flipped
+            made.without.roomLong = 1920
             // (What of the last one's is that.)
             made.without.notItsOwn = own[widgets[count - 1].token] - (gaps[widgets[count - 1].token] || 0)
             made.without.lay()
@@ -236,6 +264,59 @@
         two.resize(two.end + 150)
         if (Math.abs(two.slot("group:2").from - stood) > 1.01 || !atEnd(two))
             say("a gap's room went to another", two, whole)
+        // Twenty icons, a clock that may be shorter and a power button, for which a
+        // side of 1080 px is too short: the free room goes first, the clock is as
+        // short as it can be, then the icons are drawn smaller, by no more than
+        // they have to be. With room again all is as it was.
+        const crowded = bar(3000, "group:1;2;3", "3:100", [{ token: "group:1", ownAlong: 1192, whole: 1192, group: true },
+                                                           { token: "2", ownAlong: 190, least: 60 }, { token: "3", ownAlong: 44 }])
+        for (const room of [3000, 1400, 1080, 700, 1090, 3000]) {
+            crowded.barLong = crowded.mostLong = room
+            const turns = crowded.settle(room), stood = crowded.state()
+            crowded.slot("2").ownAlong = 60
+            crowded.lay()
+            const over = crowded.end - room, fit = crowded.iconFit
+            crowded.slot("2").ownAlong = 190
+            crowded.lay()
+            if (turns > 20 || over > 0.01 || (room > 1390 ? fit !== 1 : fit > 0.95 || over < -8) || (room === 3000 && crowded.slot("3").from < 1400))
+                say("a full bar with room for " + room + ", drawn at " + fit + " in " + turns + ", past it by " + over, crowded, stood)
+        }
+        // The strips of edit mode, and its + where the bar has no room for that
+        // outside, take no icon its size where the bar has as much free room; on a
+        // fuller one the icons make room for the rest of them. The last widget
+        // stays on the bar, and at its end when edit mode is over, also once one
+        // was moved in between.
+        for (const [icons, spot, moves] of [].concat(...[3, 10, 24, 26].map(icons => [[icons, 0, 0], [icons, 32, 0], [icons, 32, 1]]))) {
+            const kept = 1920 - icons * 60 - 228, edited = bar(1920, "group:1;2;3;4;5", "4:" + kept, [
+                { token: "group:1", ownAlong: icons * 60 - 12, whole: icons * 60 - 12, group: true }, { token: "2", ownAlong: 40 },
+                { token: "3", ownAlong: 40 }, { token: "4", ownAlong: 80 }, { token: "5", ownAlong: 60 }])
+            edited.settle(1920)
+            const usual = edited.iconFit, stood = edited.slot("5").from
+            edited.editStrip = 22
+            edited.addSpotLong = spot
+            const turns = edited.settle(1920), fit = edited.iconFit, over = edited.end + spot - 1920
+            if (moves)
+                edited.applyPlan(edited.slot("2"), edited.plan(edited.slot("2"), 12))
+            edited.editStrip = edited.addSpotLong = 0
+            edited.settle(1920)
+            if (usual !== 1 || turns > 20 || edited.iconFit !== 1 || over > 0.01 || Math.abs(edited.slot("5").from - stood) > 1.01 || (icons < 26 ? fit !== 1 : fit < 0.9))
+                say("edit mode draws " + icons + " icons at " + fit + " in " + turns + ", past the bar by " + over, edited, usual)
+        }
+        // Icons parted by widgets, on bars of many lengths they are too long for:
+        // their size comes to rest, and with room to spare is as set.
+        for (const [parts, more] of [[[7, 7, 6], 1], [[5, 5, 5, 5], 0], [[1, 1, 1], 6], [[2, 9, 1, 4, 3], 3]]) {
+            const own = [].concat(...parts.map((icons, k) => [{ token: "group:" + k, ownAlong: icons * 60 - 12, whole: icons * 60 - 12, group: true }]
+                .concat(k + 1 < parts.length || more > 0 ? [{ token: String(20 + k), ownAlong: 40 }] : [])))
+            for (let k = 1; k < more; ++k)
+                own.push({ token: String(40 + k), ownAlong: 40 })
+            const many = bar(3000, own.map(widget => widget.token).join(";"), "", own), long = many.settle(3000) && many.end
+            for (let room = Math.round(long * 0.5); room < long + 40; room += 7) {
+                many.barLong = many.mostLong = room
+                const turns = many.settle(room), over = many.end - room
+                if (turns > 20 || (many.iconFit > 0.05 && over > 0.01) || (room > long + 20 && many.iconFit !== 1))
+                    say(parts.join("+") + " icons with room for " + room + ", drawn at " + many.iconFit + " in " + turns + ", past it by " + over, many, "")
+            }
+        }
         const seen = made => made.inRow().filter(slot => !slot.away), places = made => seen(made).map(slot => slot.token + "@" + Math.round(slot.from)).join(" ")
         const play = function(kind, made) {
             const before = made.state(), order = made.kept.Arrangement, stood = places(made)
@@ -1008,6 +1089,7 @@
             // (`wanted`: dragged before that icon; `between`: how they stand on the way there.)
             const follow = function(before, after, cuts, wanted, given, between) {
                 const root = { iconsStood: {}, headsWanted: null, groupCuts: cuts, headsAway: () => ({}), startParts: heads => { root.heads = heads } }
+                root.iconsStand = new Function("root", "with (root) { return function() {" + body("iconsStand")[2] + "\n} }")(root)
                 const run = new Function("root", "with (root) { return function() {" + body("followIcons")[2] + "\n} }")(root)
                 for (const stood of between ? [before, between, after] : [before, after]) {
                     root.dockGroups = Object.keys(stood).map(id => ({ id: id, icons: stood[id] }))
@@ -1019,6 +1101,14 @@
                 return JSON.stringify(root.heads)
             }
             const meant = function(what, got, right) { if (got !== right) wrong.push(what + ": " + got + " instead of " + right) }
+            // The dock says that an icon was dragged: how all stood then is kept.
+            {
+                const root = { headsWanted: null, dockGroups: [{ id: "m", icons: ["p"] }, { id: "m~x", icons: ["x", "y"] }] }
+                root.iconsStand = new Function("root", "with (root) { return function() {" + body("iconsStand")[2] + "\n} }")(root)
+                const said = source.match(/\n        function onBarPartsStart\(([^\n]*)\) \{\n([\s\S]*?)\n        \}\n/)
+                new Function("root", "headsForgotten", "return function(" + said[1] + ") {" + said[2] + "\n}")(root, { stop: () => {}, start: () => {} })({ "m~x": "y" }, true, "p")
+                meant("an icon dragged", JSON.stringify(root.headsWanted), '{"heads":{"m~x":"y"},"before":"p","stood":{"m":["p"],"m~x":["x","y"]}}')
+            }
             meant("an icon that is gone", follow({ m: ["p"], "m~x": ["x", "y"] }, { m: ["p", "y"] }, ["m~x"]), '{"m~x":"y"}')
             meant("pinned into another segment", follow({ l: ["p"], r: ["w"], "r~x": ["x", "y", "z"] }, { l: ["p", "x"], r: ["w", "y", "z"] }, ["r~x"]), '{"r~x":"y"}')
             meant("pinned, put before one that stood before it", follow({ m: ["p", "w"], "m~x": ["x", "y"] }, { m: ["p"], "m~x": ["x", "w", "y"] }, ["m~x"]), '{"m~x":"y"}')
@@ -1039,7 +1129,7 @@
                 const root = { iconsStood: {}, headsWanted: null, nameNow: token => token }
                 Object.defineProperty(root, "arrangement", { get: () => settings.Arrangement.split(";") })
                 Object.defineProperty(root, "groupCuts", { get: () => root.arrangement.filter(token => token.includes("~")).map(token => token.slice(6)) })
-                for (const name of ["followIcons", "headsAway", "startParts"])
+                for (const name of ["followIcons", "headsAway", "startParts", "iconsStand"])
                     root[name] = new Function("root", "Plasmoid", "with (root) { return function(" + body(name)[1] + ") {" + body(name)[2] + "\n} }")(root, { configuration: settings })
                 const lay = function(icons) {
                     const groups = [{ id: "m", icons: [] }]

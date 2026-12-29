@@ -24,6 +24,10 @@ Rectangle {
     // Panel Studio's look.
     property var theme: StudioThemes.theme("classic")
     property bool actionsEnabled: true
+    // The card's texts keep their size whatever the desktop's font is, and
+    // so do its buttons: three of them share a column 300 px wide, each as
+    // wide as its own icon and words.
+    readonly property int buttonTextSize: 12
 
     readonly property string presetId: String(preset.id || "")
     readonly property bool panelPreset: String(preset.kind || "") === "panel"
@@ -356,6 +360,7 @@ Rectangle {
 
                 Button {
                     objectName: "preset-preview-" + root.presetId
+                    font.pixelSize: root.buttonTextSize
                     text: qsTr("Preview on Desktop")
                     enabled: root.actionsEnabled && root.presetState !== "incompatible"
                     Accessible.name: qsTr("Preview %1 on desktop").arg(String(root.preset.name || ""))
@@ -363,6 +368,7 @@ Rectangle {
                 }
                 Button {
                     objectName: "preset-apply-" + root.presetId
+                    font.pixelSize: root.buttonTextSize
                     text: qsTr("Apply as Active")
                     enabled: root.actionsEnabled && root.presetState !== "incompatible"
                     Accessible.name: qsTr("Apply %1 as active").arg(String(root.preset.name || ""))
@@ -380,6 +386,8 @@ Rectangle {
 
                 Button {
                     objectName: "preset-rename-" + root.presetId
+                    font.pixelSize: root.buttonTextSize
+                    Layout.preferredWidth: implicitContentWidth + leftPadding + rightPadding
                     visible: !root.builtIn
                     text: qsTr("Rename")
                     icon.name: "edit-rename"
@@ -389,6 +397,8 @@ Rectangle {
 
                 Button {
                     objectName: "preset-duplicate-" + root.presetId
+                    font.pixelSize: root.buttonTextSize
+                    Layout.preferredWidth: implicitContentWidth + leftPadding + rightPadding
                     text: root.builtIn ? qsTr("Duplicate to My Presets") : qsTr("Duplicate")
                     icon.name: "edit-copy"
                     Accessible.name: qsTr("Duplicate %1 to my presets")
@@ -398,6 +408,8 @@ Rectangle {
 
                 Button {
                     objectName: "preset-delete-" + root.presetId
+                    font.pixelSize: root.buttonTextSize
+                    Layout.preferredWidth: implicitContentWidth + leftPadding + rightPadding
                     visible: !root.builtIn
                     text: qsTr("Delete")
                     icon.name: "edit-delete"

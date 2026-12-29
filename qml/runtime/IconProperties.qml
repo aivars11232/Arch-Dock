@@ -50,9 +50,11 @@ Item {
             tileMode: tileMode,
             styleReference: styleReference
         })
+    // What Reset leaves the icon: how it opens as a folder, say, is set in its
+    // menu, not here.
+    readonly property var keptOverride: IconPropertiesDraft.overrideFromEditor(editorSnapshot, {})
     readonly property bool hasStoredOverride: snapshotLoaded
-        && !IconPropertiesDraft.isEmpty(
-            IconPropertiesDraft.snapshotOverride(editorSnapshot))
+        && IconPropertiesDraft.isDirty(editorSnapshot, {})
     readonly property bool canApply: snapshotLoaded && draftDirty
         && !applyInFlight && transactionController !== null
     readonly property bool canReset: snapshotLoaded && hasStoredOverride
@@ -165,13 +167,17 @@ Item {
         draftStatus = "applying"
         draftErrorCode = ""
         draftErrorMessage = ""
+        saveOverride(currentOverride, "apply")
+        return true
+    }
+
+    // An icon with nothing of its own has no override.
+    function saveOverride(values, action) {
         transactionRequestCount += 1
         const panelId = String(editorSnapshot.panelId), identity = String(editorSnapshot.entryIdentity)
-        const values = currentOverride
         finishTransaction(transact(revision => IconPropertiesDraft.isEmpty(values)
             ? transactionController.resetIconOverrideTransaction(panelId, revision, identity)
-            : transactionController.applyIconOverrideTransaction(panelId, revision, identity, values)), "apply")
-        return true
+            : transactionController.applyIconOverrideTransaction(panelId, revision, identity, values)), action)
     }
 
     function resetOverride() {
@@ -181,9 +187,7 @@ Item {
         draftStatus = "resetting"
         draftErrorCode = ""
         draftErrorMessage = ""
-        transactionRequestCount += 1
-        finishTransaction(transact(revision => transactionController.resetIconOverrideTransaction(
-            String(editorSnapshot.panelId), revision, String(editorSnapshot.entryIdentity))), "reset")
+        saveOverride(keptOverride, "reset")
         return true
     }
 

@@ -47,6 +47,12 @@ void RemovedPanelStoreTest::keepsNewestFirstWithinTheLimit()
     QVERIFY(entries.first().removedAt.isValid());
     QCOMPARE(entries.last().record.value(QStringLiteral("id")).toString(), QStringLiteral("free-3"));
     QVERIFY(store.keep({}, QStringLiteral("nothing")).isEmpty());
+    // The panels it was listed before are kept with it.
+    QVERIFY(entries.first().followedBy.isEmpty());
+    const QStringList followedBy{QStringLiteral("panel-4"), QStringLiteral("free-2")};
+    QVERIFY(!store.keep({{QStringLiteral("id"), QStringLiteral("panel-3")}}, QStringLiteral("its owner removed it"),
+                        nullptr, followedBy).isEmpty());
+    QCOMPARE(store.entries().first().followedBy, followedBy);
 }
 
 void RemovedPanelStoreTest::aRefusedRemovalLeavesTheListAsItWas()

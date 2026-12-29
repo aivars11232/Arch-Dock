@@ -92,6 +92,8 @@ public:
     [[nodiscard]] int pinnedCount() const { return int(m_pinnedApplications.size()); }
     [[nodiscard]] QString applicationIdForUrl(const QUrl &url) const;
     [[nodiscard]] QUrl urlForApplicationId(const QString &appId) const;
+    // Where the pinned files and folders lie.
+    [[nodiscard]] QStringList pinnedFiles() const;
     void removePinnedApplications(const QStringList &appIds);
     Q_INVOKABLE bool isFolder(int row) const;
     Q_INVOKABLE QVariantList folderEntries(int row) const;

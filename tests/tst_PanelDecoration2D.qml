@@ -143,6 +143,7 @@ TestCase {
         // two of a moment with their own shares.
         const count = renderer.baker.frameCount, seconds = renderer.baker.loop
         renderer.sceneConcealed = true
+        renderer.panelOpacity = 1
         for (const [at, even, odd, share] of [[3.25, 4, 3, 0.25], [4.25, 4, 5, 0.75], [count - 0.75, 0, count - 1, 0.25]]) {
             renderer.clock = seconds * at / count
             compare(renderer.evenFrame, even, at)
@@ -156,6 +157,13 @@ TestCase {
             compare(now.opacity, 1, at)
             fuzzyCompare(next.opacity, renderer.blend, 1e-6)
             verify(next.z > now.z)
+            // A see-through panel lets the same light through all the while.
+            for (const seen of [0.9, 0.5]) {
+                renderer.panelOpacity = seen
+                fuzzyCompare(1 - (1 - seen * now.opacity) * (1 - seen * next.opacity), seen, 1e-6)
+                fuzzyCompare(next.opacity, renderer.blend, 1e-6)
+            }
+            renderer.panelOpacity = 1
         }
     }
 

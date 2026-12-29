@@ -14,6 +14,7 @@
 #include "model/PanelNaming.h"
 #include "model/SettingsMigration.h"
 #include "persistence/ConfigurationBackup.h"
+#include "persistence/MovedData.h"
 #include "persistence/PanelNumberStore.h"
 #include "persistence/ProfileStore.h"
 #include "persistence/RemovedPanelStore.h"
@@ -482,6 +483,7 @@ private slots:
     void initTestCase();
     void cleanup();
     void provisionsPanelFamiliesAndNativeBridgeState();
+    void aPanelIsListedBeforeAnother();
     void migratesLegacyBottomPanelSettings();
     void aNewInstallationsFirstPanelTakesAFreeEdge_data();
     void aNewInstallationsFirstPanelTakesAFreeEdge();
@@ -535,6 +537,7 @@ private slots:
     void aRestoreCannotLowerTheNumber();
     void restoresFreePanelPlasmaLost();
     void resolvesStableScreenIdentityBeforeFallbackIndex();
+    void aMonitorAtAnotherConnectorIsStillThePanels();
     void reservesAndOffsetsOnlySameScreenPanels();
     void concealsOnlyForRelevantActiveWindows();
     void persistsReducedMotionPreference();
@@ -562,6 +565,7 @@ private slots:
     void rejectsIncompatibleThemeWithoutRecordMutation();
     void mapsVersionOneArtworkToProceduralFallback();
     void importsVersionedThemePackage();
+    void artworkIsFoundInAMovedHomeFolder();
     void themePackageCacheReusesAnUnchangedPackage();
     void themePackageCacheWaitsForAPackageToSettle();
     void themePackageCacheRevalidatesAChangedAsset();
@@ -787,6 +791,35 @@ void PanelRegistryTest::rejectsInvalidProfileSetsWithoutPublication()
     QCOMPARE(published.size(), 0);
     PanelRegistry reloaded(taskThemeDefinitions());
     QVERIFY(reloaded.panelDefinitions() == previous);
+}
+
+// Bars on one edge stand in the order the panels are listed in: one brought
+// back is listed where it was, and stays there.
+void PanelRegistryTest::aPanelIsListedBeforeAnother()
+{
+    PanelRegistry registry;
+    const QString first = registry.addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    const QString second = registry.addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    const QString third = registry.addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    QVERIFY(!first.isEmpty() && !second.isEmpty() && !third.isEmpty());
+    const auto order = [&](const PanelRegistry &listed)
+    {
+        QStringList ids = listed.panelIds();
+        ids.removeIf([&](const QString &id) { return id != first && id != second && id != third; });
+        return ids;
+    };
+    const QVariantMap record = registry.panelSnapshot(third);
+    QVERIFY(registry.listPanelBefore(third, first));
+    QCOMPARE(order(registry), (QStringList{third, first, second}));
+    QCOMPARE(registry.panelSnapshot(third), record);
+    QCOMPARE(order(PanelRegistry()), (QStringList{third, first, second}));
+    QVERIFY(registry.listPanelBefore(third, second));
+    QCOMPARE(order(registry), (QStringList{first, third, second}));
+    QVERIFY(registry.listPanelBefore(third, second));
+    QVERIFY(!registry.listPanelBefore(third, third));
+    QVERIFY(!registry.listPanelBefore(third, QStringLiteral("panel-none")));
+    QVERIFY(!registry.listPanelBefore(QStringLiteral("panel-none"), third));
+    QCOMPARE(order(registry), (QStringList{first, third, second}));
 }
 
 void PanelRegistryTest::migratesLegacyBottomPanelSettings()
@@ -3931,6 +3964,71 @@ void PanelRegistryTest::resolvesStableScreenIdentityBeforeFallbackIndex()
     QVERIFY(!noScreens.usedFallback);
 }
 
+// A monitor without a serial number is named by its connector: plugged in at
+// another one, the only one of its make and model there is still the panel's.
+void PanelRegistryTest::aMonitorAtAnotherConnectorIsStillThePanels()
+{
+    using ArchDock::Monitor;
+    const QString laptop = QStringLiteral("AUO\nB160"), dell = QStringLiteral("Dell\nU2720Q");
+    const Monitor inside{QStringLiteral("output:eDP-1"), laptop};
+    const Monitor five{QStringLiteral("output:DP-5"), dell}, six{QStringLiteral("output:DP-6"), dell};
+    const auto now = [](const Monitor &was, const ArchDock::MonitorsSeen &seen, const QList<Monitor> &present,
+                        const QStringList &others = {})
+    { return ArchDock::monitorsMoved(seen, present, QStringList{was.id} + others).value(was.id); };
+
+    ArchDock::MonitorsSeen seen = ArchDock::withMonitorsSeen({}, {inside, five});
+    QCOMPARE(now(five, seen, {inside, five}), QString());
+    seen = ArchDock::withMonitorsSeen(seen, {inside});
+    QCOMPARE(now(five, seen, {inside}), QString());
+    seen = ArchDock::withMonitorsSeen(seen, {inside, six});
+    QCOMPARE(now(five, seen, {inside, six}), six.id);
+    QCOMPARE(now(inside, seen, {inside, six}), QString());
+    // And back at the first one.
+    seen = ArchDock::withMonitorsSeen(seen, {inside, five});
+    QCOMPARE(now(six, seen, {inside, five}), five.id);
+    // Another panel belongs on the one that is there.
+    QCOMPARE(now(five, seen, {inside, six}, {six.id}), QString());
+    // One of which nothing is known, and another make at the same connector.
+    QCOMPARE(now({QStringLiteral("output:HDMI-A-1"), {}}, seen, {inside, six}), QString());
+    QCOMPARE(now(five, seen, {inside, {QStringLiteral("output:DP-6"), QStringLiteral("LG\n27GL")}}), QString());
+    QCOMPARE(now(five, seen, {inside, {QStringLiteral("output:DP-6"), {}}}), QString());
+    // Two alike that were there at once: which one is away cannot be told.
+    seen = ArchDock::withMonitorsSeen(seen, {inside, five, six});
+    QCOMPARE(seen.twins, QStringList{dell});
+    QCOMPARE(now(five, seen, {inside, six}), QString());
+    // Two with serial numbers are two, however alike.
+    const Monitor first{QStringLiteral("edid:1"), dell}, second{QStringLiteral("edid:2"), dell};
+    QCOMPARE(now(first, ArchDock::withMonitorsSeen({}, {first}), {inside, second}), QString());
+
+    // Two whose connectors are the next ones now, or each other's: all go at
+    // once, whichever of the two was there first.
+    using Moves = QHash<QString, QString>;
+    const QString lg = QStringLiteral("LG\n27GL");
+    const Monitor lgSix{six.id, lg}, dellSix{six.id, dell}, dellFive{five.id, dell}, lgFive{five.id, lg};
+    const Monitor lgSeven{QStringLiteral("output:DP-7"), lg};
+    const QStringList both{five.id, six.id};
+    const ArchDock::MonitorsSeen two = ArchDock::withMonitorsSeen({}, {inside, dellFive, lgSix});
+    QCOMPARE(ArchDock::monitorsMoved(two, {inside, dellSix, lgSeven}, both),
+             (Moves{{five.id, six.id}, {six.id, lgSeven.id}}));
+    QCOMPARE(ArchDock::monitorsMoved(two, {inside, dellSix, lgFive}, both),
+             (Moves{{five.id, six.id}, {six.id, five.id}}));
+    QCOMPARE(ArchDock::monitorsMoved(two, {inside, dellSix}, both), Moves());
+    // The first is at the other's place alone, which that one's panel keeps
+    // while it may still come; what was there is remembered so long.
+    QCOMPARE(ArchDock::withAnotherMonitor(two, {inside, dellSix}, both), QStringList{six.id});
+    ArchDock::MonitorsSeen waiting = ArchDock::withMonitorsSeen(two, {inside, dellSix}, {six.id});
+    QCOMPARE(waiting, two);
+    QCOMPARE(ArchDock::monitorsMoved(waiting, {inside, dellSix, lgSeven}, both),
+             (Moves{{five.id, six.id}, {six.id, lgSeven.id}}));
+    // The other way round one of them goes at once, and then the other.
+    QCOMPARE(ArchDock::monitorsMoved(two, {inside, lgSeven}, both), (Moves{{six.id, lgSeven.id}}));
+    waiting = ArchDock::withMonitorsSeen(two, {inside, lgSeven}, ArchDock::withAnotherMonitor(two, {inside, lgSeven}, {five.id}));
+    QCOMPARE(ArchDock::monitorsMoved(waiting, {inside, dellSix, lgSeven}, {five.id, lgSeven.id}), (Moves{{five.id, six.id}}));
+    // Another one there for good is that panel's.
+    const ArchDock::MonitorsSeen settled = ArchDock::withMonitorsSeen(two, {inside, dellSix});
+    QCOMPARE(ArchDock::monitorsMoved(settled, {inside, dellSix, lgSeven}, both), Moves());
+}
+
 // The room across an edge counts every switched-on panel on that edge and
 // screen by its thickness; the usual place along it counts those listed
 // before a panel at the same corner, by their length.
@@ -5357,6 +5455,98 @@ void PanelRegistryTest::importsVersionedThemePackage()
     QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themeSource")).toString(), activeSource);
     QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themeAsset")).toString(), activeAsset);
     QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themePackageId")).toString(), activePackageId);
+}
+
+// A home folder copied to another computer, or restored under another user
+// name: the artwork Arch Dock copied for its panels came with it, and is found
+// in the data folder of now, by the panels, the profiles and the removed panels.
+void PanelRegistryTest::artworkIsFoundInAMovedHomeFolder()
+{
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString below = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).relativeFilePath(data);
+    const QString before = QStringLiteral("/home/of another name/.local/share/") + below;
+    QTemporaryDir source;
+    QImage image(40, 30, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::darkCyan);
+    const QString drawing = source.filePath(QStringLiteral("own picture.png"));
+    QVERIFY(image.save(drawing));
+    QVariantMap worn;
+    QString picture;
+    const auto artwork = [](const PanelRegistry &registry)
+    {
+        QVariantMap values;
+        for (const char *key : {"themePackageManifest", "themeSource", "themeAsset", "themePreview", "themePackageId",
+                                "themePackageVersion", "panelPicture"})
+            values.insert(QLatin1String(key), registry.panelValue(QStringLiteral("bottom"), QLatin1String(key)));
+        return values;
+    };
+    {
+        PanelRegistry registry;
+        QVERIFY(registry.importTheme(QStringLiteral("bottom"),
+                                     QUrl::fromLocalFile(QFINDTESTDATA("fixtures/theme-v2/valid-skinned2d-states.json"))));
+        const QVariantMap imported = registry.importPicture(QUrl::fromLocalFile(drawing));
+        QVERIFY(imported.value(QStringLiteral("success")).toBool());
+        picture = imported.value(QStringLiteral("url")).toString();
+        QVERIFY(registry.updatePanelChecked(QStringLiteral("bottom"), {{QStringLiteral("panelPicture"), picture}}));
+        QTRY_VERIFY_WITH_TIMEOUT(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themeRenderOutcome")).toString()
+                                     != QStringLiteral("pending"), 10000);
+        worn = artwork(registry);
+        QVERIFY(worn.value(QStringLiteral("themePackageManifest")).toString().contains(data));
+        QCOMPARE(worn.value(QStringLiteral("panelPicture")).toString(), picture);
+    }
+    const auto elsewhere = [&](QByteArray text)
+    {
+        return text.replace(data.toUtf8(), before.toUtf8());
+    };
+    QSettings settings;
+    settings.sync();
+    const QByteArray saved = elsewhere(settings.value(QStringLiteral("dock/panels")).toByteArray());
+    QVERIFY(saved.contains(before.toUtf8()) && !saved.contains(data.toUtf8()));
+    settings.setValue(QStringLiteral("dock/panels"), saved);
+    settings.sync();
+    {
+        const PanelRegistry registry;
+        QCOMPARE(artwork(registry), worn);
+    }
+    settings.sync();
+    QVERIFY(!settings.value(QStringLiteral("dock/panels")).toByteArray().contains(before.toUtf8()));
+
+    // What is gone there too is left as it is recorded, and so is what lies
+    // where the record says.
+    QVariantMap record{{QStringLiteral("gone"), before + QStringLiteral("/pictures/none.png")},
+                       {QStringLiteral("there"), QUrl::fromLocalFile(drawing).toString()},
+                       {QStringLiteral("inside"), QVariantList{QVariantMap{
+                           {QStringLiteral("panelPicture"), QString(picture).replace(data, before)}}}}};
+    QVariantMap put = record;
+    QVERIFY(ArchDock::followMovedData(put));
+    QCOMPARE(put.value(QStringLiteral("gone")), record.value(QStringLiteral("gone")));
+    QCOMPARE(put.value(QStringLiteral("there")), record.value(QStringLiteral("there")));
+    QCOMPARE(put.value(QStringLiteral("inside")).toList().first().toMap().value(QStringLiteral("panelPicture")).toString(), picture);
+    QVERIFY(!ArchDock::followMovedData(put));
+
+    // A profile and a removed panel.
+    const ArchDock::ProfileStore profiles(source.filePath(QStringLiteral("profiles")));
+    auto panel = PanelRegistry().panelDefinition(QStringLiteral("bottom"));
+    QVERIFY(panel);
+    const auto profile = profiles.create(QStringLiteral("Moved"), {*panel});
+    QVERIFY(profile);
+    ArchDock::RemovedPanelStore removed(source.filePath(QStringLiteral("removed-panels.json")));
+    QVERIFY(!removed.keep({{QStringLiteral("id"), QStringLiteral("bottom")}, {QStringLiteral("panelPicture"), picture}},
+                          QStringLiteral("its owner removed it")).isEmpty());
+    for (const QString &name : {QStringLiteral("profiles/") + profile->id + QStringLiteral(".json"),
+                                QStringLiteral("removed-panels.json")})
+    {
+        QFile file(source.filePath(name));
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        const QByteArray text = elsewhere(file.readAll());
+        QVERIFY(text.contains(before.toUtf8()));
+        QVERIFY(file.resize(0) && file.seek(0));
+        QCOMPARE(file.write(text), text.size());
+    }
+    const auto loaded = profiles.load(profile->id);
+    QVERIFY(loaded);
+    QCOMPARE(loaded->panels, profile->panels);
+    QCOMPARE(removed.entries().first().record.value(QStringLiteral("panelPicture")).toString(), picture);
 }
 
 void PanelRegistryTest::artworkImportPersistenceFailure_data()

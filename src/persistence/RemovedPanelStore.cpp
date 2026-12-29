@@ -1,5 +1,7 @@
 #include "persistence/RemovedPanelStore.h"
 
+#include "persistence/MovedData.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -64,6 +66,8 @@ QList<RemovedPanelStore::Entry> RemovedPanelStore::entries(QString *error) const
             object.value(QStringLiteral("removedAt")).toString(), Qt::ISODate);
         entry.cause = object.value(QStringLiteral("cause")).toString();
         entry.record = object.value(QStringLiteral("record")).toObject().toVariantMap();
+        followMovedData(entry.record);
+        entry.followedBy = object.value(QStringLiteral("followedBy")).toVariant().toStringList();
         if (entry.key.isEmpty() || entry.record.isEmpty()) continue;
         result.append(entry);
         if (result.size() >= StoredEntriesLimit) break;
@@ -71,7 +75,8 @@ QList<RemovedPanelStore::Entry> RemovedPanelStore::entries(QString *error) const
     return result;
 }
 
-QString RemovedPanelStore::keep(const QVariantMap &record, const QString &cause, QString *error)
+QString RemovedPanelStore::keep(const QVariantMap &record, const QString &cause, QString *error,
+                                const QStringList &followedBy)
 {
     if (record.isEmpty())
     {
@@ -85,6 +90,7 @@ QString RemovedPanelStore::keep(const QVariantMap &record, const QString &cause,
     entry.removedAt = QDateTime::currentDateTimeUtc();
     entry.cause = cause;
     entry.record = record;
+    entry.followedBy = followedBy;
     list.prepend(entry);
     // Removals that never finished cannot grow the file without end.
     while (list.size() > StoredEntriesLimit) list.removeLast();
@@ -125,7 +131,8 @@ bool RemovedPanelStore::write(const QList<Entry> &list, QString *error) const
             {QStringLiteral("key"), entry.key},
             {QStringLiteral("removedAt"), entry.removedAt.toString(Qt::ISODate)},
             {QStringLiteral("cause"), entry.cause},
-            {QStringLiteral("record"), QJsonObject::fromVariantMap(entry.record)}});
+            {QStringLiteral("record"), QJsonObject::fromVariantMap(entry.record)},
+            {QStringLiteral("followedBy"), QJsonArray::fromStringList(entry.followedBy)}});
     }
     if (!QDir().mkpath(QFileInfo(m_path).absolutePath()))
     {

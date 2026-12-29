@@ -63,6 +63,50 @@ TestCase {
         item.showNames = true
         tryCompare(name, "visible", true)
     }
+    // Letters the desktop's font lacks come from one with taller lines.
+    function test_namesKeepTwoLinesInEveryScript_data() {
+        return [
+            { tag: "Latin", name: "Quarterly accounts of the northern branch office" },
+            { tag: "Chinese", name: "第三季度北方分公司的会计报表和附件" },
+            { tag: "Japanese", name: "第三四半期の北支店の会計報告書と添付資料" },
+            { tag: "Thai", name: "รายงานบัญชีไตรมาสที่สามของสาขาภาคเหนือ ฉบับที่ปรับปรุงแล้ว" }
+        ]
+    }
+    function test_namesKeepTwoLinesInEveryScript(data) {
+        for (const layout of ["grid", "fan"]) {
+            const item = popup(layout, 6)
+            const entries = rows(6)
+            entries[4].displayName = data.name
+            item.snapshot = { status: "ready", entries: entries, truncated: false }
+            item.height = item.implicitHeight
+            verify(waitForRendering(item))
+            const name = findChild(item, "folder-name-4")
+            compare(name.text, data.name)
+            compare(name.lineCount, 2, layout + ": the name's lines")
+            verify(name.y + name.contentHeight <= item.geometry.cellHeight + 0.5, layout + ": the name ends at "
+                   + (name.y + name.contentHeight) + " in a cell " + item.geometry.cellHeight + " high")
+        }
+    }
+    // As a folder of a panel or bar at the bottom opens, whose children stand on
+    // parts of a pixel.
+    function test_namesKeepTwoLinesOnEveryWay_data() {
+        return [{ tag: "fan", opening: 90 }, { tag: "fan", opening: 120 }, { tag: "ring", opening: 90 }, { tag: "arc", opening: 90 }]
+    }
+    function test_namesKeepTwoLinesOnEveryWay(data) {
+        for (const side of ["top", "right"]) {
+            const item = popup(data.tag, 9), entries = rows(9)
+            for (const entry of entries)
+                entry.displayName = "Quarterly accounts of the northern branch office"
+            item.expansionSide = side
+            item.fanOpening = data.opening
+            item.snapshot = { status: "ready", entries: entries, truncated: false }
+            item.width = item.implicitWidth
+            item.height = item.implicitHeight
+            verify(waitForRendering(item))
+            const cut = entries.map((entry, k) => k).filter(k => findChild(item, "folder-name-" + k).lineCount !== 2)
+            compare(cut.join(" "), "", side + ": the names cut to one line")
+        }
+    }
     function test_verticalFanWheelAndDragDoNotLaunchChildren() {
         const item = popup("fan", 48)
         const viewport = findChild(item, "folderViewport")
@@ -1028,7 +1072,8 @@ TestCase {
                 const name = findChild(item, "folder-name-" + index)
                 const nameTop = name.mapToItem(child, 0, 0).y
                 verify(nameTop >= layerBottom - 0.5, tag + ": the name lies under the stand")
-                verify(nameTop + name.height <= child.height + 0.5, tag + ": the name keeps inside its cell")
+                // (Its height is rounded up to whole pixels, for its last line.)
+                verify(nameTop + name.height < child.height + 1, tag + ": the name keeps inside its cell")
                 const onPixels = name.y + child.y - viewport.contentY
                 fuzzyCompare(onPixels, Math.round(onPixels), 0.01)
                 verify(!name.truncated && name.lineCount === 1, tag + ": the name is whole")
@@ -1311,6 +1356,20 @@ TestCase {
         compare(dismissal.count, 1, "a press beside the children closes the folder")
         keyClick(Qt.Key_Escape)
         compare(dismissal.count, 2)
+    }
+    // While the folder still opens a press on a child starts nothing and
+    // leaves the folder open; one beside the children closes it.
+    function test_pressOnAChildOfAnOpeningTrackKeepsItOpen() {
+        const item = track(5, false, true)
+        const child = findChild(item, "folder-child-1")
+        tryVerify(function() { return item.openingProgress > 0.3 })
+        const centre = childCentre(item, 1)
+        verify(item.openingInProgress && child.opacity > 0)
+        mouseClick(item, centre.x, centre.y)
+        compare(dismissal.count, 0, "the folder stays open")
+        compare(selection.count, 0)
+        mouseClick(item, 650, 450)
+        compare(dismissal.count, 1)
     }
     function test_trackMovesAnOvercrowdedFolderAlongTheCurve() {
         const item = track(48, true, true)

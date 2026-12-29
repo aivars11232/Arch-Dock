@@ -364,6 +364,11 @@ the icon's own outline is not read for the fit, its whole square is. The
 shell's back half reaches behind the icon's plane, through a stand or a
 panel surface close behind it.
 
+The glass behind a bar's clock and tray holds a copy of the look under it
+and lies over that look. On a bar made clearly see-through the bubble is
+therefore denser than the bar round it, and the look's pattern shows
+faintly under the glass; from about 80 % opacity on this is not seen.
+
 A 3D icon's volume is modelled from its picture alone, so it is an
 educated reading of a flat picture, not the icon's maker's own model. The
 kind is read from the outline: an outline that fills its box (a rounded
@@ -647,7 +652,9 @@ place, so a drive that is not mounted for a while cannot let the panel take
 more icons than fit once the drive is back. The limit counts the outline's
 length, so on a full Star or Triangle panel the icons just before and after a
 sharp corner can overlap a little; a larger radius or smaller icons give them
-room.
+room. Open applications that are not pinned are not counted. On a free panel in
+a closed shape that shows them too, very many open at once move all its icons
+together until they cover each other; the same two settings give them room.
 
 The same holds for a network drive that does not answer: Arch Dock waits for
 it for about a second, then treats it as not mounted, and its icons come back
@@ -693,7 +700,15 @@ changes no behaviour.
   own edit mode can still put a second panel on an edge one fills, or set
   Fill on a panel that shares its edge; Arch Dock then follows Plasma, and
   KWin stops each filling panel where another keeps its room. Switching on a
-  panel on an edge another fills is not refused.
+  panel on an edge another fills is not refused: a bar that fills gives way to
+  the bars beside it. A new bar, or a removed one brought back, is refused on an
+  edge one of Arch Dock's own bars fills; choose Fit content or Custom for that
+  bar first.
+- A monitor is known by its connector, make and model; Wayland tells no serial
+  number. Panels follow a monitor to another connector, but not one of two of
+  the same make and model. A saved profile names the connectors only: one saved
+  before two monitors exchanged theirs puts each panel on the monitor that is at
+  that connector now.
 - No panel is put on an edge where a panel of Plasma's own stands: not from
   Panel Studio, a preset, a profile, Plasma's edit mode or a shortcut that
   switches a panel on. A panel standing there from before stays, but once
@@ -809,10 +824,10 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   pixels lower than the name is drawn (clear of the icon's tile), so where
   an opening is squeezed against the top of the screen or another free
   panel such a two-line name may reach a few pixels past it.
-- A free panel moved too close to another is pushed out once the move ends,
-  not held back while it is dragged. The private sessions drove the move
-  from Panel Studio; a drag on the desktop goes through the same check (the
-  widget's container moves) but could not be driven there.
+- A free panel moved too close to another is pushed out once it is let go,
+  not held back while it is dragged. Dragged in Plasma's edit mode, its place
+  is saved when that mode ends: a profile saved before that keeps the place it
+  had.
 - A free panel Plasma has lost (over a login or a restart) comes back about a
   minute and a half after Plasma starts, not at once: until then Plasma may
   still be restoring its layout. Why the owner's Plasma drops Arch Dock's
@@ -889,7 +904,9 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
 - A preset tried on a panel shows its own stand-in icons in Panel Studio's
   preview, as on a free panel.
 - An edge panel's row longer than the whole room on its edge is drawn smaller
-  until it fits, its skin's or baked theme's artwork with it. An edge panel or
+  until it fits, its skin's or baked theme's artwork with it. On a bar the
+  icons are drawn smaller until all that stands on it has room; its other
+  widgets keep their size. An edge panel or
   bar takes at most 20 icons, its widgets not counted; the edge panels that
   share their launchers hold 20 of them together. Open applications that are
   not pinned are shown beside them without a limit, so with very many open the

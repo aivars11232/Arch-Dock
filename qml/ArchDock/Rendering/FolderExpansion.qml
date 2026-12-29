@@ -97,7 +97,7 @@ QQC2.Pane {
             maximumHeight: Math.max(56, maximumHeight - padding * 2),
             roomHeight: roomHeight,
             labelWidth: showNames ? 108 : 0,
-            labelHeight: showNames ? nameMetrics.height * 2 + 4 : 0,
+            labelHeight: showNames ? nameLineHeight * 2 + 4 : 0,
             compactPath: true,
             side: expansionSide,
             lean: expansionLean,
@@ -194,6 +194,19 @@ QQC2.Pane {
     implicitHeight: column.implicitHeight + topPadding + bottomPadding
 
     FontMetrics { id: nameMetrics; font: root.font }
+    // A line of the names. Letters the font lacks come from another one,
+    // whose lines may be taller (Chinese, Japanese, Thai): all the names set
+    // in one line tell how tall.
+    readonly property real nameLineHeight: Math.max(nameMetrics.height, nameLine.implicitHeight)
+    Text {
+        id: nameLine
+        visible: false
+        font: root.font
+        textFormat: Text.PlainText
+        text: root.showNames ? root.entries.map(function(entry) {
+            return String(entry.displayName || entry.name || "").replace(/\s+/g, " ")
+        }).join(" ") : ""
+    }
     // Its holograms move at their full rate while the pointer is over it.
     HologramPointer {}
     HoverHandler {
@@ -502,7 +515,9 @@ QQC2.Pane {
                                                  iconView.y + iconView.standDrawnBottom) + 4)
                             - (child.y - viewport.contentY)
                         width: parent.width
-                        height: Math.max(0, root.geometry.cellHeight - y)
+                        // (A part of a pixel lost to that would take its last
+                        // line.)
+                        height: Math.max(0, Math.ceil(root.geometry.cellHeight - y))
                         visible: root.showNames
                         text: String(child.modelData.displayName || child.modelData.name || "")
                         textFormat: Text.PlainText

@@ -563,6 +563,17 @@ void DockModel::unpin(int row)
     rebuild();
 }
 
+namespace
+{
+// A desktop file that starts an application. One that links to a place (the
+// Trash, Home or a "Link to Location" on the desktop) is opened as files are.
+bool startsApplication(const QFileInfo &file)
+{
+    return file.suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) == 0
+        && !KDesktopFile(file.absoluteFilePath()).hasLinkType();
+}
+}
+
 bool DockModel::pinUrl(const QUrl &url)
 {
     if (!url.isLocalFile())
@@ -577,7 +588,7 @@ bool DockModel::pinUrl(const QUrl &url)
     }
 
     PinnedApplication application;
-    if (fileInfo.suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) == 0)
+    if (startsApplication(fileInfo))
     {
         const KDesktopFile desktopEntry(fileInfo.absoluteFilePath());
         application.appId = normalizedDesktopId(fileInfo.absoluteFilePath());
@@ -598,6 +609,12 @@ bool DockModel::pinUrl(const QUrl &url)
         if (fileInfo.isDir())
         {
             application.iconName = KFileItem(url).iconName();
+        }
+        else if (fileInfo.suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) == 0)
+        {
+            const KDesktopFile link(fileInfo.absoluteFilePath());
+            application.iconName = link.readIcon();
+            application.displayName = link.readName().isEmpty() ? fileInfo.completeBaseName() : link.readName();
         }
         else
         {
@@ -660,11 +677,24 @@ QString DockModel::applicationIdForUrl(const QUrl &url) const
     {
         return {};
     }
-    if (fileInfo.suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) == 0)
+    if (startsApplication(fileInfo))
     {
         return normalizedDesktopId(fileInfo.absoluteFilePath());
     }
     return QStringLiteral("file:") + fileInfo.canonicalFilePath();
+}
+
+QStringList DockModel::pinnedFiles() const
+{
+    QStringList paths;
+    for (const PinnedApplication &application : m_pinnedApplications)
+    {
+        if (application.appId.startsWith(QStringLiteral("file:")))
+        {
+            paths.append(application.appId.mid(5));
+        }
+    }
+    return paths;
 }
 
 QUrl DockModel::urlForApplicationId(const QString &appId) const
@@ -1328,6 +1358,12 @@ QString DockModel::desktopFileForResourceClass(const QString &resourceClass)
 
 void DockModel::hydrateDesktopEntry(DockApplication &application)
 {
+    // A pinned file: a link, too, has the name and picture it was pinned with,
+    // and is no application that happens to be called the same.
+    if (application.appId.startsWith(QStringLiteral("file:")))
+    {
+        return;
+    }
     if (application.desktopFileName.isEmpty() &&
         application.appId.endsWith(QStringLiteral(".desktop")))
     {

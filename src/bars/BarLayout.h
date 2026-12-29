@@ -24,6 +24,9 @@ struct BarRequest
     // towards the end from the middle for a middle bar, as Plasma moves a
     // panel by its offset.
     int offset = 0;
+    // One that fills takes what the others leave of the edge, in place of the
+    // length and the offset above.
+    bool fills = false;
 };
 
 // Where a bar stands along its edge: its start, from the edge's start, and
@@ -51,8 +54,8 @@ struct TakenEnds
 // the end from the end, the middle ones centred as one group, moved aside
 // where the others already stand. Offsets and the middle are the whole
 // edge's, so a bar clear of the taken ends stands as it would without them.
-// Nothing is placed past the edge: a bar that does not fit is shortened to
-// the room left, down to nothing.
+// Nothing is placed past the edge: the offsets give way first, then a bar
+// that does not fit is shortened to the room left, down to nothing.
 QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap = 8, const TakenEnds &taken = {});
 
 // How long the bar `id` is there at most, if it may be `length` long and the

@@ -36,6 +36,7 @@ Item {
 
     readonly property real iconSize: Number(configuration.iconSize || 52) // applet
     readonly property real baseCellSize: LayoutEngine.edgeCellSize(iconSize) // applet
+        * (freeSurface ? Math.max(16, iconSize * Number(configuration.layoutScale || 1)) / iconSize : 1) // applet
     readonly property real magnification: Number(configuration.magnification || 1.65) // applet
     readonly property int motionDuration: configuration.reducedMotion // applet
         ? 0 : Math.max(80, Math.min(1200, // applet
@@ -57,8 +58,8 @@ Item {
         }
         return result // applet
     }
-    readonly property real motionSpeedScale: // applet
-        170 / Math.max(80, Math.min(1200, Number(motionDuration) || 170)) // applet
+    readonly property real motionSpeedScale: configuration.reducedMotion // applet
+        ? 1 : MotionChannels.profileSpeed(configuration.animationDuration, configuration.animationSpeed) // applet
     readonly property string effectiveRendererTier: // applet
         String(configuration.effectiveRendererTier || "") // applet
     readonly property real motionHeadroom: configuration.reducedMotion // applet

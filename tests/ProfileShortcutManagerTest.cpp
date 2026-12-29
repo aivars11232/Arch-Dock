@@ -1,6 +1,7 @@
 #include "integration/ProfileShortcutManager.h"
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -67,6 +68,11 @@ struct Fixture
     QString path() const { return directory.filePath("profile-shortcuts.json"); }
 };
 bool success(const QVariantMap &result) { return result.value("success").toBool(); }
+QJsonObject stored(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
+}
 }
 class ProfileShortcutManagerTest final : public QObject
 {
@@ -106,6 +112,72 @@ private slots:
         QCOMPARE(f.native.external.value("Meta+D"), QString("Show Desktop"));
         QCOMPARE(f.native.keys.size(), 1);
         QCOMPARE(f.native.keys.value("profile-work"), QString("Ctrl+Alt+F9"));
+    }
+    // Another program takes one of the keys while Arch Dock is not running.
+    void aTakenKeyLeavesTheOtherShortcutsOn()
+    {
+        Fixture f;
+        f.profiles["profile-game"] = f.profiles["profile-work"];
+        f.profiles["profile-game"].id = "profile-game";
+        {
+            ProfileShortcutManager manager(f.lookup(), f.apply(), f.path(), f.native.operations());
+            QVERIFY(success(manager.setBinding("profile-work", "Ctrl+Alt+F9")));
+            QVERIFY(success(manager.setBinding("profile-home", "Ctrl+Alt+F10")));
+            QVERIFY(success(manager.setEnabled(true)));
+        }
+        f.native.external["Ctrl+Alt+F9"] = "Another program";
+        {
+            ProfileShortcutManager manager(f.lookup(), f.apply(), f.path(), f.native.operations());
+            QVERIFY(manager.status().value("enabled").toBool());
+            QCOMPARE(f.native.keys, (QMap<QString, QString>{{"profile-home", "Ctrl+Alt+F10"}}));
+            QCOMPARE(manager.status().value("errorCode").toString(), QString("profile-shortcut-conflict"));
+            QCOMPARE(manager.status().value("conflicts").toList().size(), 1);
+            f.native.callbacks.value("profile-home")();
+            QCOMPARE(f.applied, QString("profile-home"));
+
+            // Another shortcut is set, one is refused, one goes with its profile.
+            QVERIFY(success(manager.setBinding("profile-game", "Ctrl+Alt+F11")));
+            QCOMPARE(f.native.keys.value("profile-game"), QString("Ctrl+Alt+F11"));
+            QCOMPARE(manager.setBinding("profile-game", "Ctrl+Alt+F9").value("errorCode").toString(), QString("profile-shortcut-conflict"));
+            QCOMPARE(f.native.keys.value("profile-game"), QString("Ctrl+Alt+F11"));
+            f.native.failReadback = true;
+            QVERIFY(!success(manager.setBinding("profile-game", "Ctrl+Alt+F12")));
+            QVERIFY(manager.status().value("enabled").toBool());
+            QCOMPARE(f.native.keys, (QMap<QString, QString>{{"profile-game", "Ctrl+Alt+F11"}, {"profile-home", "Ctrl+Alt+F10"}}));
+            f.profiles.remove("profile-game");
+            manager.refreshProfiles();
+            QCOMPARE(f.native.keys, (QMap<QString, QString>{{"profile-home", "Ctrl+Alt+F10"}}));
+            QCOMPARE(stored(f.path()).value("enabled"), QJsonValue(true));
+            QCOMPARE(stored(f.path()).value("bindings").toObject(),
+                (QJsonObject{{"profile-work", "Ctrl+Alt+F9"}, {"profile-home", "Ctrl+Alt+F10"}}));
+        }
+        // The key is free again.
+        f.native.external.clear();
+        ProfileShortcutManager manager(f.lookup(), f.apply(), f.path(), f.native.operations());
+        QCOMPARE(f.native.keys, (QMap<QString, QString>{{"profile-work", "Ctrl+Alt+F9"}, {"profile-home", "Ctrl+Alt+F10"}}));
+        QVERIFY(manager.status().value("errorCode").toString().isEmpty());
+    }
+    // KDE's shortcut service is not there when Arch Dock starts.
+    void aMissingServiceDoesNotSwitchTheShortcutsOff()
+    {
+        Fixture f;
+        {
+            ProfileShortcutManager manager(f.lookup(), f.apply(), f.path(), f.native.operations());
+            QVERIFY(success(manager.setBinding("profile-work", "Ctrl+Alt+F9")));
+            QVERIFY(success(manager.setBinding("profile-home", "Ctrl+Alt+F10")));
+            QVERIFY(success(manager.setEnabled(true)));
+        }
+        f.native.available = false;
+        ProfileShortcutManager manager(f.lookup(), f.apply(), f.path(), f.native.operations());
+        QVERIFY(manager.status().value("enabled").toBool());
+        QCOMPARE(manager.status().value("errorCode").toString(), QString("profile-shortcuts-service-unavailable"));
+        f.profiles.remove("profile-home");
+        manager.refreshProfiles();
+        QCOMPARE(stored(f.path()).value("enabled"), QJsonValue(true));
+        f.native.available = true;
+        QVERIFY(success(manager.clearBinding("profile-home")));
+        QCOMPARE(f.native.keys, (QMap<QString, QString>{{"profile-work", "Ctrl+Alt+F9"}}));
+        QCOMPARE(stored(f.path()).value("enabled"), QJsonValue(true));
     }
     void activationResolvesCurrentRevisionAndStableIdentity()
     {

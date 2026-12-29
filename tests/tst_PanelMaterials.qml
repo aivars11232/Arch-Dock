@@ -194,6 +194,44 @@ TestCase {
         tryVerify(function() { return surface.shadedData === null }, 5000, "the relief before is gone")
     }
 
+    // The halo of a glowing look fades out round the panel: it does not end in
+    // a straight line along the panel's box, however strong it is set.
+    function test_theLooksGlowFadesOut_data() {
+        return [{ tag: "neon, twice as strong", look: "neon", glow: 2, padding: 18 },
+                { tag: "plasma, no padding", look: "plasma", glow: 1, padding: 0 },
+                { tag: "futuristic, twice as strong", look: "futuristic", glow: 2, padding: 18 }]
+    }
+    function test_theLooksGlowFadesOut(data) {
+        captureWindow.color = "black"
+        const scene = createTemporaryObject(sceneComponent, captureWindow.contentItem, { x: 90, y: 90,
+            orderedEntries: [0, 1].map(k => ({ id: "e" + k, displayName: "e" + k, iconName: "folder" })),
+            panelDefinition: { layout: "horizontal", edge: "free", screenEdge: "free", iconSize: 52, spacing: 60, layoutPadding: data.padding,
+                appearance: data.look, opacity: 0.9, glowIntensity: data.glow, rendererTier: "procedural2d" } })
+        verify(scene)
+        const surface = scene.visualPanel, ground = captureWindow.contentItem
+        const middle = surface.mapToItem(ground, surface.width / 2, surface.height / 2)
+        // Between the two icons, from above the panel's box down into it.
+        let image = null
+        const light = y => image.red(middle.x, y) + image.green(middle.x, y) + image.blue(middle.x, y)
+        tryVerify(function() {
+            captureWindow.update()
+            image = grabImage(ground)
+            return light(middle.y) > 60 && light(middle.y - surface.height / 2 + 2) > 0
+        }, 8000, "the look and its halo are drawn")
+        captureWindow.color = "white"
+        const top = Math.round(middle.y - surface.height / 2)
+        let step = 0
+        for (let y = top - 50; y < top + 4; ++y) step = Math.max(step, light(y + 1) - light(y))
+        verify(step <= 20, "from one row to the next at most " + step + " of 765")
+        // And the window has the room for it.
+        verify(-scene.effectBounds.y >= surface.haloRoom, scene.effectBounds.y + " for " + surface.haloRoom)
+        // As has the layer a hologram's light and the Panel glow are drawn from.
+        const layer = findChild(scene, "procedural-surface-layer") || findChild(scene, "procedural-surface-fallback")
+        const from = layer.mapToItem(surface, 0, 0), to = layer.mapToItem(surface, layer.width, layer.height)
+        verify(-from.y >= surface.haloRoom && -from.x >= surface.haloRoom, "the layer begins at " + from)
+        verify(to.y >= surface.height + surface.haloRoom && to.x >= surface.width + surface.haloRoom, "and ends at " + to)
+    }
+
     function differs(a, b) {
         for (let y = 0; y < a.height; y += 3)
             for (let x = 0; x < a.width; x += 3)

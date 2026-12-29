@@ -1442,10 +1442,11 @@ QStringList PanelWindow::occupiedEdgesOfScreen(int screenIndex) const
     QSet<QString> occupied;
     const QList<QScreen *> screens = QGuiApplication::screens();
     // Arch Dock's own edge panels shown there that are Plasma panels; its
-    // own bars stand side by side, so another may join them.
+    // own bars stand side by side, so another may join them, unless one of
+    // them fills the edge.
     for (const ArchDock::EdgePanel &panel : edgePanels())
     {
-        if (panel.visible && panel.screenIndex == screenIndex && !barHosted(panel.id))
+        if (panel.visible && panel.screenIndex == screenIndex && (panel.fills || !barHosted(panel.id)))
             occupied.insert(panel.edge);
     }
     if (screenIndex >= 0 && screenIndex < screens.size())
@@ -1813,8 +1814,10 @@ QVariantMap PanelWindow::bringBackRemovedPanel(const QString &key)
     const QString edge = record.value(QStringLiteral("edge")).toString();
 
     // The screen it stood on, found as a live panel's is: by the screen's own
-    // id, for its number changes with the order of the screens.
-    const QString keptScreenId = record.value(QStringLiteral("screenId")).toString();
+    // id, for its number changes with the order of the screens, and on its
+    // monitor where that is at another connector now.
+    const QString recordedScreenId = record.value(QStringLiteral("screenId")).toString();
+    const QString keptScreenId = monitorsMoved({recordedScreenId}).value(recordedScreenId, recordedScreenId);
     int screenIndex = -1;
     (void)screenAreaFor(keptScreenId, record.value(QStringLiteral("screen")).toInt(), &screenIndex);
 
@@ -1883,6 +1886,18 @@ QVariantMap PanelWindow::bringBackRemovedPanel(const QString &key)
         }
     }
     const bool settingsBack = m_panelRegistry.updatePanelChecked(panelId, values);
+    // Back among the panels where it was listed: bars on one edge stand in
+    // that order. One that came back itself meanwhile has another number.
+    const QStringList listed = m_panelRegistry.panelIds();
+    for (const QString &followedBy : entry->followedBy)
+    {
+        const QString following = listed.contains(followedBy) ? followedBy : m_formerBarIds.key(followedBy);
+        if (!listed.contains(following) || following == panelId)
+            continue;
+        if (!m_panelRegistry.listPanelBefore(panelId, following))
+            qWarning() << "Panel" << panelId << "could not be listed where it was before.";
+        break;
+    }
     if (kind == QStringLiteral("free"))
         moveFreePanelToSavedPlace(panelId);
     updateDesktopSuite();

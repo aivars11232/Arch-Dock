@@ -181,6 +181,9 @@ Item {
         ? Math.max(0, baseSize / 2 - Math.max(baseSize / 2, markRoom) / markGrowth) : 0
     property bool clickPulse: false
     property bool dragging: false
+    // The right button, pressed while an icon is dragged, gives the drag up:
+    // nothing more is taken from the buttons until the next press.
+    property bool dragGivenUp: false
     // The icons of this panel, this one too. The panel's scene holds each in
     // a place of its own, so it names them; elsewhere they stand side by side.
     property var panelEntries: function() { return root.parent ? root.parent.children : [] }
@@ -648,7 +651,7 @@ Item {
         containmentMask: entryHitMask
         // The right button opens the icon's menu, also when the pointer slides
         // a little under it.
-        drag.target: pressedButtons !== Qt.RightButton && root.acceptDrops && (!root.editMode || root.reordersInEditMode) && root.entry.isStatus !== true ? dragProxy : null
+        drag.target: pressedButtons !== Qt.RightButton && !root.dragGivenUp && root.acceptDrops && (!root.editMode || root.reordersInEditMode) && root.entry.isStatus !== true ? dragProxy : null
         drag.threshold: Kirigami.Units.gridUnit / 2
         drag.smoothed: false
 
@@ -662,22 +665,34 @@ Item {
                 root.dropHover();
             root.dispatchMotionEvent("hover-exit");
         }
+        function endDrag() {
+            dragProxy.Drag.cancel();
+            dragProxy.x = 0;
+            dragProxy.y = 0;
+            root.dragging = false;
+            root.clickPulse = false;
+        }
         onPressed: mouse => {
+            if (pressedButtons === mouse.button)
+                root.dragGivenUp = false;
+            if (root.dragging && mouse.button === Qt.RightButton) {
+                root.dragGivenUp = true;
+                endDrag();
+            }
+            if (root.dragGivenUp)
+                return;
             root.tipsPressedAway = true;
             dragProxy.Drag.hotSpot = Qt.point(mouse.x + hoverArea.x, mouse.y + hoverArea.y);
             root.clickPulse = true;
             root.dispatchMotionEvent("press");
         }
         onCanceled: {
-            dragProxy.Drag.cancel();
-            dragProxy.x = 0;
-            dragProxy.y = 0;
-            root.dragging = false;
-            root.clickPulse = false;
+            endDrag();
+            root.dragGivenUp = false;
             root.dropHover();
         }
         onClicked: mouse => {
-            if (root.dragging || root.entry.isStatus === true)
+            if (root.dragging || root.dragGivenUp || root.entry.isStatus === true)
                 return;
             root.forceActiveFocus(Qt.MouseFocusReason);
             if (mouse.button === Qt.RightButton) {
@@ -691,7 +706,7 @@ Item {
             root.activateEntry();
         }
         onPositionChanged: {
-            if (drag.active)
+            if (drag.active && !root.dragGivenUp)
                 root.dragging = true;
         }
         onReleased: mouse => {

@@ -55,6 +55,14 @@ bool shownFileThere(const QUrl &url)
         && !(desktopEntryFile(QFileInfo(file)) && KDesktopFile(file).desktopGroup().readEntry("Hidden", false));
 }
 
+// Whether it starts an application: a desktop file that links to a place is
+// opened as files are, whatever application has a file of the same name.
+bool startsApplication(const QUrl &url)
+{
+    const QString file = shownFile(url);
+    return desktopEntryFile(QFileInfo(file)) && !KDesktopFile(file).hasLinkType();
+}
+
 // The address a click on it opens.
 QUrl openedUrl(const QString &entryId)
 {
@@ -62,7 +70,7 @@ QUrl openedUrl(const QString &entryId)
     return url.isLocalFile() && desktopEntryFile(QFileInfo(url.toLocalFile())) ? QUrl::fromLocalFile(shownFile(url)) : url;
 }
 
-// One panel-specific free entry built from a local URL. A desktop file also
+// One panel-specific free entry built from a local URL. An application's also
 // records the desktop identity it launches, so a running instance of the same
 // application can be merged into this entry on a hybrid panel.
 QVariantMap freeUrlEntry(const QUrl &url,
@@ -71,6 +79,7 @@ QVariantMap freeUrlEntry(const QUrl &url,
                          QString *desktopIdentity)
 {
     const QFileInfo info(url.toLocalFile());
+    const bool application = startsApplication(url);
     QString iconName;
     QString displayName = info.fileName();
     if (info.isDir())
@@ -89,7 +98,7 @@ QVariantMap freeUrlEntry(const QUrl &url,
         iconName = desktopEntry.readIcon();
         if (iconName.isEmpty())
             iconName = QStringLiteral("application-x-executable");
-        if (desktopIdentity)
+        if (desktopIdentity && application)
         {
             // The file's name as the application's too: one with a space or a
             // '+' (Wine) is the running application's identity by that alone.
@@ -116,7 +125,8 @@ QVariantMap freeUrlEntry(const QUrl &url,
         {QStringLiteral("windowCount"), 0},
         {QStringLiteral("windowIds"), QStringList{}},
         {QStringLiteral("windowTitles"), QStringList{}},
-        {QStringLiteral("isFolder"), info.isDir()}};
+        {QStringLiteral("isFolder"), info.isDir()},
+        {QStringLiteral("startsApplication"), application}};
     entry.insert(
         QStringLiteral("stableIdentity"),
         ArchDock::IconEntryIdentity::forEntry(entry));
@@ -712,6 +722,7 @@ QVariantMap PanelWindow::activateDockEntryOutcome(const QString &appId)
 
     if (appId.startsWith(QStringLiteral("free-url:")))
     {
+        const QUrl url = QUrl::fromEncoded(appId.mid(9).toUtf8());
         const bool opened = m_dockModel.openUrl(openedUrl(appId));
         result.insert(QStringLiteral("outcome"),
                       opened ? QStringLiteral("succeeded")
@@ -721,9 +732,9 @@ QVariantMap PanelWindow::activateDockEntryOutcome(const QString &appId)
             result.insert(QStringLiteral("reason"),
                           QStringLiteral("no-url-handler"));
         }
-        const auto desktop = QFileInfo(QUrl::fromEncoded(appId.mid(9).toUtf8()).toLocalFile()).fileName();
-        m_overlayModel.setTemporaryStatus(desktop,
-            opened ? tr("Launch request accepted") : tr("Launch request failed"));
+        if (startsApplication(url))
+            m_overlayModel.setTemporaryStatus(QFileInfo(url.toLocalFile()).fileName(),
+                opened ? tr("Launch request accepted") : tr("Launch request failed"));
         return result;
     }
 

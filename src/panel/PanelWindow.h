@@ -237,8 +237,9 @@ public slots:
     // Dock's own: the Plasma widgets beside its dock, in their order and with
     // their settings, go with it; the Plasma panel goes.
     // A widget that asks names its number (appletId): one in a copy of the
-    // panel is refused.
-    bool moveEdgePanelIntoBar(const QString &panelId, int appletId = -1);
+    // panel is refused. Answers {success, message}: the message says why the
+    // panel stays as it is, and is empty where trying again may help.
+    QVariantMap moveEdgePanelIntoBar(const QString &panelId, int appletId = -1);
     QVariantMap createFreePanel();
     QVariantMap createFreePanelFromTemplate(int containmentId, const QString &ownershipToken);
     QVariantMap adoptFreePanelApplet(int desktopContainmentId, int dockAppletId);
@@ -695,8 +696,11 @@ private:
     [[nodiscard]] QVariantMap presetEditorProjection(const ArchDock::PanelDefinition &candidate) const;
     [[nodiscard]] QVariantMap themeCandidateFor(const ArchDock::PanelDefinition &panel, const QString &themeId,
                                                 const QVariantMap &draftValues = {}) const;
+    // `plasmaScreen`: the screen its desktop shows on, -1 for none (another
+    // activity's), -2 where Plasma does not say.
     [[nodiscard]] std::optional<QVariantMap> presetFreeHostGeometry(
-        const ArchDock::PanelDefinition &definition, QString *errorCode, bool *answered = nullptr) const;
+        const ArchDock::PanelDefinition &definition, QString *errorCode, bool *answered = nullptr,
+        int *plasmaScreen = nullptr) const;
     // `keepApart`: the widget moves on afterwards if it then stands too close
     // to another free panel, as when its owner moved it; a profile, a preview
     // or a panel put back keeps the place it is given. `size`: whether the
@@ -762,6 +766,10 @@ private:
     void updateDesktopSuite();
     void syncRegistryFromLegacySettings();
     void synchronizeScreenAssignments();
+    void settleMonitors();
+    // Of these ids those whose monitor is at another connector now, each with
+    // the one it has there (ArchDock::monitorsMoved).
+    [[nodiscard]] static QHash<QString, QString> monitorsMoved(const QStringList &named);
     void handleScreensChanged();
     void watchScreen(QScreen *screen);
     void scheduleNativePanelRecovery();
@@ -783,12 +791,27 @@ private:
     // Panel Studio's draft and a preset tried on the desktop place a panel
     // only while they are shown, and put it back themselves.
     [[nodiscard]] bool freePanelShownForNow(const QString &panelId) const;
+    // The same, or its owner has it in hand: a draft of Panel Studio's is
+    // shown on it, or Plasma's edit mode is on.
+    [[nodiscard]] bool freePanelInHand(const QString &panelId) const;
+    // Finds a free panel's widget on the screen's desktop it stands on now and
+    // records both; true when they are others than before.
+    bool followFreePanel(const QString &panelId);
+    // The same for a change of it that was begun before: the change goes on
+    // with the widget the panel has now, unless anything else in the panel's
+    // settings became another. True when it does.
+    bool followDraftedFreePanel(ArchDock::PanelSettingsTransactionDraft &draft);
     // Where Plasma put a new free panel, saved once the panel has grown to its
     // size and nothing else places it; asked again every 4 s until then.
     void savePlaceOfNewFreePanel(const QString &panelId);
+    // Whether Plasma's edit mode is on where the panel stands. It draws the
+    // whole desktop smaller, and Plasma tells a widget's place as drawn: no
+    // free panel's place is read then.
+    [[nodiscard]] bool editedInPlasma(const QString &panelId) const;
     // Where Plasma holds the free panel, saved as its place; false when Plasma
-    // did not answer.
-    [[nodiscard]] bool saveFreePanelPlace(const ArchDock::PanelDefinition &panel);
+    // did not answer. `shown`: whether its desktop shows on a screen; on none
+    // the saved place stays.
+    [[nodiscard]] bool saveFreePanelPlace(const ArchDock::PanelDefinition &panel, bool *shown = nullptr);
     // The same for every free panel on the desktop.
     void saveFreePanelPlaces();
     // Moves a free panel's widget to the place and size its record holds.
@@ -1022,7 +1045,8 @@ private:
     // some seconds later. Whether there was such a change to follow.
     bool followSwitchedPanel(const ArchDock::PanelSettingsTransactionDraft &draft);
     // Whether the panel can have a widget that reports its guards: a panel
-    // Plasma holds has none once it is switched off and its Plasma panel gone.
+    // Plasma holds has none once it is switched off and its Plasma panel gone,
+    // and what a switched-off bar's dock last told holds nothing up.
     [[nodiscard]] bool panelReportsGuards(const QString &panelId) const;
     bool synchronizeNativePanelVisibility(const QString &panelId,
                                           bool visible,
@@ -1220,11 +1244,17 @@ private:
         // draft put back to the saved settings by hand, save the place it then
         // stands at.
         bool movedByHand = false;
+        // Where its widget is since its owner dragged it onto another screen
+        // while the draft was shown.
+        std::optional<ArchDock::PanelHost> hostElsewhere;
         // A draft put back by hand left the panel where its owner moved it:
         // that place is saved once the panel stands as it is saved.
         bool staysWhereMoved = false;
         // Where the panel stands, unless its way back is known already.
         void noteStanding(const std::optional<QVariantMap> &geometry);
+        // Dragged onto another screen it goes back to where it was dropped
+        // there, not to the place it had on the screen before.
+        void followTo(const ArchDock::PanelHost &host);
     };
     StudioDraftHost m_studioDraftHost;
     QList<StudioDraftHost> m_studioDraftRestores;
@@ -1255,6 +1285,10 @@ private:
     int m_screenRevision = 0;
     QTimer m_screenChangeTimer;
     bool m_screenChangePending = false;
+    // The monitors that are there, and for how long already: one that is
+    // missing may come after the others (synchronizeScreenAssignments).
+    QStringList m_monitorsThere;
+    QTimer m_monitorsSettledTimer;
     // Right after the backend or Plasma starts, a free panel whose widget is
     // not found is only checked again: Plasma may still be restoring its
     // layout.
@@ -1434,6 +1468,10 @@ private:
     // Free panels as drawn on the screen, with the room each one's folder
     // opening needs (reportFreePanelArea).
     QHash<QString, QVariantMap> m_freePanelAreas;
+    // Free panels whose place is read a moment later (savePlaceOfNewFreePanel).
+    QSet<QString> m_placesAwaited;
+    // Free panels that moved on a desktop no screen shows.
+    QSet<QString> m_placesOutOfSight;
     // What a 3D free panel's tilt leaves of its track (reportPanelSeenRoom).
     QHash<QString, double> m_panelSeenRoom;
     [[nodiscard]] double seenRoomFactor(const ArchDock::PanelDefinition &definition) const;
@@ -1467,6 +1505,10 @@ private:
     // the bar host is kept running while there are bars.
     [[nodiscard]] bool barHosted(const QString &panelId) const;
     [[nodiscard]] bool restsCollapsed(const QString &panelId) const;
+    // Whether the panel hides by itself, as toggleAutoHide() turns it on.
+    [[nodiscard]] bool autoHides(const QString &panelId) const;
+    // Remembers how the panel hid before that; an empty mode forgets it.
+    void keepModeBeforeAutoHide(const QString &panelId, const QString &mode);
     void scheduleBarRecordsUpdate();
     void publishBarRecords();
     // A moving window reports on every frame: the bar host is told of
@@ -1498,6 +1540,9 @@ private:
     // The removed bars brought back since Arch Dock started: each one's new
     // id, and the id it had (BarRecord::formerId).
     QHash<QString, QString> m_formerBarIds;
+    // How the panels hid that toggleAutoHide() turned to auto-hide, for as
+    // long as they are set to it; also kept in the settings.
+    QHash<QString, QString> m_modesBeforeAutoHide;
     // The bars made for Plasma's Add Panel menu, by their templates' tokens,
     // and the tokens of those Panel Studio told have to wait.
     QHash<QString, QString> m_templateBars;

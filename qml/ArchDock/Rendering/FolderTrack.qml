@@ -448,13 +448,14 @@ Item {
         return false
     }
 
-    // A press beside the children and their small panel closes the folder;
-    // the wheel moves the children along the path.
+    // A press beside the children and their small panel closes the folder, not
+    // one on a child that takes none yet while the folder opens; the wheel
+    // moves the children along the path.
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onPressed: mouse => {
-            if (!root.onOutline(mouse.x, mouse.y)) root.dismissRequested()
+            if (!root.onOutline(mouse.x, mouse.y) && !root.childHeldAt(mouse.x, mouse.y)) root.dismissRequested()
         }
     }
     ScrollInput {

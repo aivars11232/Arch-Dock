@@ -195,14 +195,15 @@ Window {
     // Who shows it along its edge, for the preview to draw it so.
     readonly property string editedPanelHost: editedPanelIsBar ? "bar" : "plasma"
     // A saved profile's copy keeps no shared settings; once applied, the dock
-    // draws it with the desktop's (Magnification, Reflections, all animations
-    // turned off), so its preview does too.
+    // draws it with the desktop's (Magnification, Reflections, Indicators, all
+    // animations turned off), so its preview does too.
     readonly property var desktopDrawnGlobals: {
         if (!profileMode || !panelController)
             return ({});
         const drawn = panelController.dockConfiguration(profileReturnPanelId || "bottom") || ({});
         return ({ magnificationEnabled: drawn.magnificationEnabled, magnification: drawn.magnification,
-                  showReflections: drawn.showReflections, reducedMotion: drawn.reducedMotion });
+                  showReflections: drawn.showReflections, showIndicators: drawn.showIndicators,
+                  reducedMotion: drawn.reducedMotion });
     }
     readonly property var editedProfile: {
         for (const profile of profiles)
@@ -1074,8 +1075,7 @@ Window {
                 let kept = draft;
                 for (const key of refused) {
                     delete taken[key];
-                    if (edits[key] !== undefined)
-                        kept = EditorModel.setPanelValue(kept, key, draft.panelBaseline[key]);
+                    kept = EditorModel.dropPanelChange(kept, key);
                 }
                 auditionCustomizations = taken;
                 stageSession(kept);
@@ -1108,8 +1108,7 @@ Window {
             const refused = refusedChanges(error, error.errorMessage);
             let kept = draft;
             for (const key of refused)
-                if (draft.panelChanges[key] !== undefined)
-                    kept = EditorModel.setPanelValue(kept, key, draft.panelBaseline[key]);
+                kept = EditorModel.dropPanelChange(kept, key);
             if (refused.some(function(key) { return draft.panelChanges[key] !== undefined && kept.panelChanges[key] === undefined; })) {
                 stageSession(kept);
                 return refreshProjection();
@@ -2999,8 +2998,14 @@ Window {
 
         const artwork = String(artifactDraft.action || "").length > 0;
         if (!applyArtifact()) {
+            // A package that was refused would hold up every later Apply. The
+            // refusal is written into the panel, which is read again before
+            // the message is set: reading it later would take the message away.
+            const refusedImport = artifactDraft.action === "import";
+            if (refusedImport)
+                artifactDraft = {};
             const detail = String(panelRegistry.panelValue(selectedPanelId, "themeStatus") || qsTr("No details were returned."));
-            if (settingsCommitted)
+            if (settingsCommitted || refusedImport)
                 loadEditor(draft.panelId);
             studioError = settingsCommitted
                 ? qsTr("The settings transaction completed, but the separate artwork operation failed: %1").arg(detail)
@@ -3044,8 +3049,10 @@ Window {
         if (action === "move-into-bar") {
             if (!canBecomeBar)
                 return;
-            if (!panelController.moveEdgePanelIntoBar(selectedPanelId))
-                studioError = qsTr("%1 could not be made an Arch Dock bar.").arg(panelRegistry.panelName(selectedPanelId));
+            const moved = panelController.moveEdgePanelIntoBar(selectedPanelId);
+            if (!moved || moved.success !== true)
+                studioError = [qsTr("%1 could not be made an Arch Dock bar.").arg(panelRegistry.panelName(selectedPanelId)),
+                               String(moved && moved.message || "")].filter(Boolean).join(" ");
             return;
         }
         if (action === "reset-icon-tile-options") {
@@ -3171,6 +3178,9 @@ Window {
                     .arg(CapabilityModel.reasonLabel(candidate ? candidate.errorCode : ""));
                 return;
             }
+            // Chosen last, the theme is what the panel wears.
+            if (artifactDraft.action === "import")
+                artifactDraft = {};
             changeWhole(function() {
                 root.stageSession(EditorModel.stageThemeLook(root.currentSession(), candidate));
                 root.refreshProjection();
@@ -3334,8 +3344,9 @@ Window {
         else if (action === "shortcut-clear") result = profilesService.clearProfileShortcut(profileId);
         else return;
         profileNoticeIsError = !(result && result.success === true);
-        // The profile just made is the one the page then shows and acts on.
-        if (!profileNoticeIsError && ["create", "duplicate", "import"].includes(action))
+        // The profile just made, or just renamed, is the one the page then
+        // shows and acts on: a new name may take another place in the list.
+        if (!profileNoticeIsError && ["create", "duplicate", "import", "rename"].includes(action))
             profilePage.selectedId = String(result.profileId || "");
         if (profileNoticeIsError && result && result.errorCode === "profile-creates-too-many-free-panels")
             profileNotice = qsTr("Not applied: this profile would create %1 free panels on the desktop, and Apply Profile creates at most %2 at once. Put only the panels you want on the desktop, then use Save Current to Profile: the profile then holds those panels only.")
@@ -3549,6 +3560,9 @@ Window {
         }
     }
 
+    // The preview stands above the page's top edge: nothing in it moves then.
+    readonly property bool previewScrolledAway: Boolean(studioScroll.contentItem)
+        && studioScroll.contentItem.contentY >= rendererPreviewCard.y + rendererPreviewCard.height
     // Status readings are sampled for the Studio only while one of its views
     // shows them: a status source's switch on Panels > Segments, or a status
     // pill in the preview while the preview is in view.
@@ -3557,8 +3571,7 @@ Window {
             return segment && segment.source === "status"
         })
     readonly property bool statusPreviewShown: embeddedRendererPreview.visible && rendererPreviewCard.visible
-        && (!studioScroll.contentItem
-            || studioScroll.contentItem.contentY < rendererPreviewCard.y + rendererPreviewCard.height)
+        && !previewScrolledAway
         && (selectedRendererCandidate.segmentEntries || []).some(function(entry) {
             return entry && entry.isStatus === true
         })
@@ -4145,6 +4158,7 @@ Window {
 
                         objectName: "panel-studio-live-renderer-preview"
                         visible: !root.presetPreviewActive && !root.newPanelPicked
+                        resting: root.previewScrolledAway
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         panelDefinition: root.picture.values.panel
@@ -4186,6 +4200,7 @@ Window {
                         active: root.presetPreviewActive
                         sourceComponent: LivePanelPreview {
                             objectName: "panel-studio-preset-preview"
+                            resting: root.previewScrolledAway
                             panelDefinition: root.selectedPresetCandidate
                             hostCapabilities:
                                 root.selectedPresetCandidate

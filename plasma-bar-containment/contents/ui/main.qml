@@ -68,6 +68,13 @@ ContainmentItem {
             lengths[String(group.id)] = Math.max(0, Number(group.length || 0))
         return lengths
     }
+    // The same with the icons as large as they are set.
+    readonly property var groupWholes: {
+        const lengths = {}
+        for (const group of dockGroups)
+            lengths[String(group.id)] = Math.max(0, Number(group.whole || group.length || 0))
+        return lengths
+    }
     onGroupIdsChanged: syncGroups()
     // A widget put between two icons of a group parts it: the group goes on
     // behind it under a name of its own, "<segment>~<the icon it starts with>"
@@ -81,10 +88,24 @@ ContainmentItem {
         value: root.groupCuts
         restoreMode: Binding.RestoreNone
     }
+    Binding {
+        when: root.dockApplet !== null
+        target: root.dockApplet
+        property: "barLengthFit"
+        value: root.iconFit
+        restoreMode: Binding.RestoreNone
+    }
     // The icons of each group as they stood last, and those the parts are to
     // start with once an icon that was dragged has its new place.
     property var iconsStood: ({})
     property var headsWanted: null
+    // How they stand now.
+    function iconsStand() {
+        const stand = {}
+        for (const group of dockGroups)
+            stand[group.id] = group.icons || []
+        return stand
+    }
     // (A moment later: the dock works its groups out from what this sets.)
     onDockGroupsChanged: Qt.callLater(root.followIcons)
     // With the icon it started with gone from its segment, or put among those
@@ -93,13 +114,9 @@ ContainmentItem {
     // back; one that has starts with it again once it is back where it was, as
     // when a profile without it was shown for a while.
     function followIcons() {
-        const stand = {}, all = [], segment = part => String(part).split("~")[0]
+        const stand = iconsStand(), segment = part => String(part).split("~")[0]
         const within = (stood, part) => Object.keys(stood).filter(one => segment(one) === segment(part)).reduce((icons, one) => icons.concat(stood[one]), [])
-        for (const group of dockGroups) {
-            stand[group.id] = group.icons || []
-            all.push(...stand[group.id])
-        }
-        if (!all.length)
+        if (Object.values(stand).every(icons => !icons.length))
             return
         // What the dragged icon is to stand behind changes once it is there: one
         // out of the decoration's seat stands at its old place first.
@@ -201,8 +218,7 @@ ContainmentItem {
                 root.startParts(heads)
                 return
             }
-            root.headsWanted = { heads: heads, before: before,
-                                 stood: Object.fromEntries(root.dockGroups.map(group => [group.id, group.icons || []])) }
+            root.headsWanted = { heads: heads, before: before, stood: root.iconsStand() }
             headsForgotten.start()
         }
     }
@@ -1088,7 +1104,11 @@ ContainmentItem {
     // ends (spacers of a set length right after it count toward it). Worked
     // out in one go along the bar: did each ask the ones before it, a new
     // order would leave some with old answers.
-    readonly property var rowRoom: {
+    readonly property var rowRoom: rowLaid.room
+    // That, how long the row is with it (`long`), and how long it is at least
+    // (`least`): each widget as short as it can be, all free room gone, the
+    // icons as large as they are set.
+    readonly property var rowLaid: {
         const all = []
         for (const child of row.children)
             if (child.token && !child.takesNoRoom)
@@ -1125,37 +1145,42 @@ ContainmentItem {
             const room = Object.assign({}, left)
             // (The fixed room before one that is seen counts from the last seen;
             // one that asks to be hidden needs none.)
-            let before = 0, seenEnd = 0
+            let before = 0, seenEnd = 0, shortest = 0
             shown.forEach((slot, k) => {
-                const lead = (slot.away ? 0 : root.leadOf(slot, k === first, root.launcherAtStart, seenEnd)) + Math.max(gaps[k], least(k))
+                const fixed = slot.away ? 0 : root.leadOf(slot, k === first, root.launcherAtStart, seenEnd)
+                const lead = fixed + Math.max(gaps[k], least(k))
                 let pastHilt = 0
                 const next = slot.filler && root.hiltEnd > 0 ? shown.findIndex((other, at) => at > k && !other.spacer && !other.away) : -1
                 if (next > k) {
                     pastHilt = root.hiltEnd + root.iconGap - before - lead - slot.trail
                     for (let between = k + 1; between < next; ++between)
                         if (!shown[between].filler)
-                            pastHilt -= gaps[between] + shown[between].ownAlong + shown[between].trail
+                            pastHilt -= gaps[between] + shown[between].wholeAlong + shown[between].trail
                     pastHilt = Math.max(0, pastHilt)
                 }
                 room[slot.token] = { gap: gaps[k], saved: saved[k], lead: lead, pastHilt: pastHilt }
-                before += root.wholeRoom(lead + Math.max(slot.ownAlong, pastHilt) + slot.trail)
+                before += root.wholeRoom(lead + Math.max(slot.wholeAlong, pastHilt) + slot.trail)
+                shortest += root.wholeRoom(fixed + least(k) + Math.max(slot.group ? slot.wholeAlong : slot.fillsAlong ? slot.ownAlong : slot.minimumAlong, pastHilt) + slot.trail)
                 if (!slot.away)
                     seenEnd = before
             })
-            return { room: room, long: before }
+            return { room: room, long: before, least: shortest }
         }
         // Free room gives way, the last first, before anything on the bar is
         // pushed past its end: another look may need more room there, and a
         // widget may have grown. (The strips of edit mode count for nothing: it
-        // keeps the same room in and out of it.)
+        // keeps the same room in and out of it. Only where the bar cannot grow by
+        // them and the +, the room gives way to those too.)
         let done = laid()
         const strips = shown.reduce((sum, slot) => sum + slot.editRoom, root.launcherAtStart ? root.editStrip : 0)
-        for (let k = shown.length - 1; root.mostLong > 0 && k >= 0 && done.long - strips > root.mostLong; --k)
+        const past = () => Math.max(root.mostLong > 0 ? done.long - strips - root.mostLong : 0,
+                                    root.roomLong > 0 ? done.long + root.addSpotLong - root.roomLong : 0)
+        for (let k = shown.length - 1; k >= 0 && past() > 0; --k)
             if (gaps[k] > least(k)) {
-                gaps[k] = Math.max(least(k), gaps[k] - Math.ceil(done.long - strips - root.mostLong))
+                gaps[k] = Math.max(least(k), gaps[k] - Math.ceil(past()))
                 done = laid()
             }
-        return done.room
+        return done
     }
     // The free room each keeps before it as the bar stands now, by token, to go
     // on from when something is moved. What was saved before a spacer that
@@ -1203,7 +1228,7 @@ ContainmentItem {
         return seen
     }
     // How much gave way, before each (`own`, by token) and in all, and where the
-    // bar ends that it did so for.
+    // row ends that it did so for.
     function heldBack() {
         const own = {}
         let held = 0
@@ -1211,11 +1236,52 @@ ContainmentItem {
             own[token] = root.rowRoom[token].saved - root.rowRoom[token].gap
             held += own[token]
         }
-        return { room: held, own: own, end: root.barLong - root.addSpotLong }
+        const last = root.drawnSpans(null).filter(span => !span.slot.away).pop()
+        return { room: held, own: own,
+                 end: Math.min(last ? last.end + root.roomAfter(last.slot, true) : 0, root.barLong - root.addSpotLong) }
     }
     // How long the bar may be for the free room on it (the bar host sets it in
     // the bar's view; 0: not known).
     property real mostLong: 0
+    // How long it can be there at all, beside the other bars (from the bar
+    // host too; 0: not known). What is still longer than that with the free room
+    // gone and the widgets as short as they can be has its icons drawn smaller,
+    // as an edge panel has: else the last ones, and the widgets behind them,
+    // would stand past the screen's edge.
+    property real roomLong: 0
+    // What is left of that beside the row at its least.
+    readonly property real roomSpare: roomLong > 0 ? roomLong - addSpotLong - rowLaid.least : Infinity
+    readonly property real iconFitAsked: {
+        const groups = Array.from(row.children).filter(child => child.group && !child.takesNoRoom)
+        const icons = groups.reduce((sum, child) => sum + child.wholeAlong, 0)
+        // (The row gives each group whole pixels.)
+        return icons > 0 && roomSpare < 0 ? Math.max(0.05, 1 - (groups.length - roomSpare) / icons) : 1
+    }
+    property real iconFit: 1
+    // Taken a moment later: the dock's own room and the gaps in the row, which
+    // it is worked out from, follow the icons' size. It grows only by what can
+    // be seen (3 px along the bar) and by more than each place's rounding to
+    // whole pixels can give back, so that the two never go to and fro; to as
+    // large as set, where there is that much room to spare.
+    onIconFitAskedChanged: Qt.callLater(root.takeIconFit)
+    onRoomSpareChanged: Qt.callLater(root.takeIconFit)
+    onGroupWholesChanged: Qt.callLater(root.takeIconFit)
+    function takeIconFit() {
+        const icons = Object.values(root.groupWholes).reduce((sum, length) => sum + length, 0)
+        const longer = (root.iconFitAsked - root.iconFit) * icons
+        const seen = 3 + Array.from(row.children).filter(child => child.token && !child.takesNoRoom).length
+        if (!(icons > 0) || longer < -0.1 || longer > seen || (longer > 0 && root.roomSpare > seen))
+            root.iconFit = root.iconFitAsked
+    }
+    // How much shorter than with its icons as large as they are set the row is
+    // drawn: the bar goes on asking for that length.
+    readonly property real iconsShort: {
+        let short = 0
+        for (const child of row.children)
+            if (child.group && !child.takesNoRoom)
+                short += Math.max(0, child.wholeAlong - child.groupLength)
+        return short
+    }
     // How much longer than the bar has to be what fills its free room asks for
     // (a list of tasks): a bar as long as what it holds gives it that.
     readonly property real fillsAsk: {
@@ -1337,8 +1403,8 @@ ContainmentItem {
         }
     }
 
-    implicitWidth: row.implicitWidth
-    implicitHeight: row.implicitHeight
+    implicitWidth: row.implicitWidth + (vertical ? 0 : iconsShort)
+    implicitHeight: row.implicitHeight + (vertical ? iconsShort : 0)
 
     // The dock draws the bar's look along the whole bar and as deep as it,
     // under the widgets (declared before the row, which stacks above it; a
@@ -2394,6 +2460,8 @@ ContainmentItem {
                 return fillsAlong ? preferredAlong : (minimum > 0 ? minimum : across) + partRoom
             }
             readonly property real preferredAlong: Math.max(ownAlong, pastHilt)
+            // The same with the icons as large as they are set.
+            readonly property real wholeAlong: group ? Number(root.groupWholes[groupId] || 0) : ownAlong
             // The length it asks for by itself.
             readonly property real ownAlong: {
                 if (group)
@@ -2776,10 +2844,8 @@ ContainmentItem {
         // last first, so all stand where they were put, and it comes back on a
         // longer bar. Where nothing moved, all stays as saved.
         const withHeld = function(rooms, sequence) {
-            // (Edit mode's strips count for nothing here either.)
             const last = sequence[sequence.length - 1]
-            const strips = sequence.reduce((sum, span) => sum + span.slot.editRoom, capHeld ? root.editStrip : 0)
-            if (!(heldRoom > 0) || !last || last.end - strips < held.end - root.roomAfter(last.slot, true) - 1)
+            if (!(heldRoom > 0) || !last || last.end < held.end - root.roomAfter(last.slot, true) - 1)
                 return rooms
             const stays = sequence.every((span, k) => (rooms[span.slot.token] || 0) === (now[span.slot.token] || 0)
                 && (k === 0 || sequence[k - 1].slot.place < span.slot.place))

@@ -1718,6 +1718,21 @@ function glowFitsLook(look) {
     return ["organic", "pedestal", "lime", "picture", "river"].indexOf(name) < 0;
 }
 
+// How strong a flat look's own light is drawn, 1 as the look is made: an
+// energy look's follows its glow setting (0 to 2).
+function lookGlow(style, intensity) {
+    return ["neon", "plasma", "lightning", "aurora", "futuristic"].indexOf(String(style && style.material)) < 0
+        ? 1 : Math.max(0, Math.min(2, intensity));
+}
+
+// How far a flat look's halo shines past a box whose edge lies `inset` from
+// the middle of the look's band. The halo is a Canvas shadow: `blur` pixels
+// soft, gone one and a half times as far from the band.
+function haloPast(style, glow, inset) {
+    if (!style || style.clearGround || !(style.blur > 0) || !(glow > 0)) return 0;
+    return Math.max(0, Math.ceil(1.5 * style.blur * glow + style.lineWidth / 2 - inset));
+}
+
 function themeStyle(appearance, customColor, iconSize) {
     const preset = appearance || "glass";
     const styles = {

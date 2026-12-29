@@ -721,6 +721,24 @@ touch "$signs/edit"
 expect 'in edit mode the auto-hiding bar stays shown' "$(printf '%s\n' '0|false' '840|false')" bar_hiding
 rm "$signs/edit"
 expect 'edit mode left, it hides again' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
+# With every bar switched off no menu is left to end the edit mode: it ends,
+# and the bars switched on again are not in it.
+signs_bars() {
+    printf '[
+  {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "start", "thickness": 60, "visible": %s,
+   "lengthMode": "fixed", "fixedLength": 500, "visibilityMode": "dodge"},
+  {"id": "bar-b", "type": "empty", "edge": "bottom", "alignment": "end", "thickness": 60, "visible": %s,
+   "lengthMode": "fixed", "fixedLength": 400, "visibilityMode": "auto-hide",
+   "widgets": [{"key": "dock"}, {"key": "wsigns", "plugin": "org.archdock.signs"}]}
+]' "$1" "$1"
+}
+touch "$signs/edit"
+expect 'in edit mode again' "$(printf '%s\n' '0|false' '840|false')" bar_hiding
+write_records "$(signs_bars false)"
+expect 'both bars switched off' '' bars_alone
+write_records "$(signs_bars true)"
+expect 'on again they are in no edit mode' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
+rm "$signs/edit"
 touch "$signs/add"
 expect 'its widget window open, it stays shown' "$(printf '%s\n' '0|false' '880|false')" bar_hiding
 rm "$signs/add"

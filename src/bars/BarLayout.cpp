@@ -21,6 +21,10 @@ QList<BarRequest> group(const QList<BarRequest> &bars, const QString &alignment)
                      [](const BarRequest &a, const BarRequest &b) { return a.order < b.order; });
     return result;
 }
+
+// What one that fills its edge is left at least, whatever the offsets of the
+// others there.
+constexpr int LeastFilling = 200;
 }
 
 QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap, const TakenEnds &taken)
@@ -28,11 +32,45 @@ QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap,
     const int first = std::max(0, taken.start);
     const int last = std::max(first, edgeLength - std::max(0, taken.end));
     gap = std::max(0, gap);
+    int left = last - first - gap * std::max(0, int(bars.size()) - 1), filling = 0;
+    for (const BarRequest &bar : std::as_const(bars))
+    {
+        if (bar.fills)
+            ++filling;
+        else
+            left -= std::max(0, bar.length);
+    }
+    QList<BarRequest> starts = group(bars, QStringLiteral("start"));
+    QList<BarRequest> ends = group(bars, QStringLiteral("end"));
+    QList<BarRequest> middle = group(bars, QStringLiteral("center"));
+    // An offset takes only what the lengths leave: one set on a larger screen
+    // would else push its bar, or those behind it, out of the edge. What is
+    // taken at the edge's end counts toward it (`free`).
+    left = std::max(0, left);
+    int spare = std::max(0, left - filling * LeastFilling);
+    const auto hold = [&](BarRequest &bar, int free) {
+        bar.offset = bar.fills ? 0 : std::min(std::max(0, bar.offset), free + spare);
+        const int takes = std::max(0, bar.offset - free);
+        spare -= takes;
+        left -= takes;
+    };
+    for (int index = 0; index < starts.size(); ++index)
+        hold(starts[index], index == 0 ? first : 0);
+    for (int index = int(ends.size()) - 1; index >= 0; --index)
+        hold(ends[index], index == ends.size() - 1 ? edgeLength - last : 0);
+    // (The first one's moves the whole group, which stops at the others.)
+    for (int index = 0; index < middle.size(); ++index)
+        if (index > 0 || middle.at(index).fills || (filling > 0 && middle.at(index).offset > 0))
+            hold(middle[index], 0);
+    for (QList<BarRequest> *bars : {&starts, &ends, &middle})
+        for (BarRequest &bar : *bars)
+            if (bar.fills)
+                bar.length = left / filling;
     QList<BarPlacement> placed;
 
     // From the start, each after the one before.
     int cursor = 0;
-    for (const BarRequest &bar : group(bars, QStringLiteral("start")))
+    for (const BarRequest &bar : std::as_const(starts))
     {
         const int start = std::clamp(cursor + std::max(0, bar.offset), first, last);
         const int length = std::clamp(bar.length, 0, last - start);
@@ -42,7 +80,6 @@ QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap,
     const int startTaken = std::clamp(cursor, first, last);
 
     // From the end, each before the one after; never into the start group.
-    const QList<BarRequest> ends = group(bars, QStringLiteral("end"));
     cursor = edgeLength;
     QList<BarPlacement> endPlaced;
     for (auto it = ends.crbegin(); it != ends.crend(); ++it)
@@ -57,7 +94,6 @@ QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap,
 
     // The middle group centred and moved by its first bar's offset, kept in
     // the room the others leave.
-    const QList<BarRequest> middle = group(bars, QStringLiteral("center"));
     if (!middle.isEmpty())
     {
         int wanted = 0;
@@ -67,7 +103,7 @@ QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap,
             if (index > 0)
                 wanted += gap + std::max(0, middle.at(index).offset);
         }
-        int start = (edgeLength - wanted) / 2 + middle.first().offset;
+        int start = (edgeLength - wanted) / 2 + middle.constFirst().offset;
         start = std::clamp(start, startTaken, std::max(startTaken, endTaken - wanted));
         for (int index = 0; index < middle.size(); ++index)
         {

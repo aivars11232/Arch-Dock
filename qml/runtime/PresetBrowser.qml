@@ -229,6 +229,11 @@ Item {
             chamfer: root.theme.chamfer / 2
             color: root.theme.bar
             borderColor: root.theme.barBorder
+            // Escape says no to the question, from its field and its buttons:
+            // taken before Panel Studio's own, which closes the window and
+            // drops the draft.
+            Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape && root.pendingAction !== null
+            Keys.onEscapePressed: root.cancelPendingAction()
 
             RowLayout {
                 id: pendingRow
@@ -259,10 +264,6 @@ Item {
                     maximumLength: 120
                     Accessible.name: qsTr("New preset name")
                     onAccepted: root.confirmPendingAction()
-                    // Taken before Panel Studio's own Escape, which closes
-                    // the window and drops the draft.
-                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
-                    Keys.onEscapePressed: root.cancelPendingAction()
                 }
 
                 Button {

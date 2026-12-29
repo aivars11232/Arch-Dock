@@ -401,7 +401,7 @@ Item {
             if (listLike(result[key]) && !Array.isArray(result[key]))
                 result[key] = copied(result[key])
         // The desktop's shared switches, where a saved profile's copy has none.
-        for (const key of ["showReflections", "reducedMotion"]) {
+        for (const key of ["showReflections", "showIndicators", "reducedMotion"]) {
             const shared = (drawnGlobals || ({}))[key]
             if (result[key] === undefined && shared !== undefined)
                 result[key] = shared
@@ -550,7 +550,7 @@ Item {
                 "showReflection", "showReflections", false))
             showIndicator: Boolean(root.iconValue(
                 "showIndicator", "showIndicators", true))
-            vertical: panelScene.verticalLayout
+            vertical: !panelScene.freeHost && panelScene.verticalLayout
             hovered: previewIndex === root.hoveredEntry
                 || root.stateEnabled("hover", previewIndex)
             pressed: root.stateEnabled("pressed", previewIndex)

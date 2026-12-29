@@ -381,6 +381,184 @@ Round seventeen, corrected:
 - **A preset that fits its content** ends Fill for good; the next preset with a length of
   its own brought it back.
 
+Round eighteen, corrected:
+
+- **A see-through flat panel in a look that moves slowly** (nebulas, banners, vines)
+  no longer throbs. Two frames of its loop lie over each other while the one goes over
+  into the other, and together they let less through than one: at 90 % the body went up
+  to 99 % and back with every frame. The lower one is drawn weaker now by just as much
+  (`PanelDecoration2D.keptShare`).
+- **The glow of a tile larger than its icon's place** (a circle, a hexagon, a large
+  picture, a tile in motion) is whole; it and the tile were cut off straight
+  (`IconScene.tileGlowRoom`).
+- **A decoration package imported on a panel that wears a blade** leaves the blade its
+  closing (`takeWaysOfTheHilt`, `PanelRegistry.cpp`).
+
+Round nineteen, corrected:
+
+- **A picture or an older decoration package** imported on a panel that closes in a way
+  of its own leaves it that closing too (`PanelRegistry::importTheme`).
+- **Renaming a profile** keeps it chosen on the Profiles page. Another one could be
+  chosen after it, and Save would have written over that one.
+- **Stands that spin or wobble** are painted whole: their top and foot were cut off at
+  their picture's edge (`PlatformGeometry.pedestalTurnRoom`).
+- **A look's own glow, turned up,** fades out round the panel; it ended at a straight
+  line (`LayoutEngine.lookGlow`, `PanelProcedural2D.haloRoom`).
+- **The tiles' glow on 3D panels** takes the tile border's colour where that was
+  changed, as on flat panels (`PanelScene3D.tileGlowRgb`).
+- **A start menu drawn by the dock** has its stand on the bar and as large as those
+  beside it.
+- **Panel Studio's previews** show running marks only while the desktop does, and place
+  them as the desktop does on a free panel that stands upright.
+
+Round twenty, corrected:
+
+- **A free panel dragged in Plasma's edit mode** was saved in the wrong place: Plasma
+  shows the desktop smaller there and tells its widgets' places as they are shown. The
+  widget reports and saves its place once the edit mode is over; a profile saved
+  meanwhile keeps the place from before (`editedInPlasma`). While it is held it is not
+  pushed away from other panels (`heldByFrame`), and a change of the screen's size
+  pushes nothing at all.
+- **Dragged onto another screen,** a free panel gets another container from Plasma. The
+  widget follows it, and `saveFreePanelPlace` finds the panel on its new desktop.
+- **A panel on no screen** (another activity, a screen unplugged) says that it stands in
+  nobody's way: an empty area in `reportFreePanelArea` takes its entry out.
+- **The last bar switched off in the bars' edit mode** ends that mode. Profiles and
+  presets were refused after it, as no bar was left to end it.
+- **A theme chosen after a package was picked for import** is what the panel wears; Apply
+  imported the package over it. A package that is refused is dropped from the draft.
+- **A link on the desktop** (Home, Trash, a page) can be pinned to every panel. Edge
+  panels refused it, as it starts no application.
+- **A holographic panel** and one with `Panel glow` show the look's own halo whole
+  (`procedural-surface-layer`), and that halo's room is whole pixels of the screen, so
+  that a panelpaper's repeats show no lines on a scaled one.
+
+Round twenty-one, corrected:
+
+- **A bar whose icons are longer than its edge** draws them smaller, as an edge panel in
+  Plasma does; the clock, the tray and the power button were pushed off the screen
+  before. The bar is told how much room its edge has (`BarWindow::setMostLong`, its
+  second number), its row works out how much smaller the icons have to be
+  (`iconFit` in `plasma-bar-containment`) and the dock takes that as `barLengthFit`.
+- **A free panel on another activity's desktop** is placed right and keeps its saved
+  place. Plasma keeps that desktop a screen's width to the left and tells its widgets'
+  places as they are there (`presetFreeHostGeometry`, `auditionGeometryMove`).
+- **A free panel dragged to another screen** while a preset is tried on it, its icons'
+  look too, or while Panel Studio holds a draft of it: the trial or draft ends as usual
+  and the panel stays where it was dragged to (`followFreePanel`,
+  `recoverPresetPreviewHost`). The trial could never be ended before.
+- **With another screen made the main one,** free panels belong to the screen their
+  desktop shows on then (`saveFreePanelPlace`, `reportFreePanelArea`). Two that stand on
+  neighbouring screens no longer push each other away.
+- **A monitor plugged in at another connector** keeps its panels, also those of a saved
+  profile. Wayland tells no serial number, so a monitor is known by its connector; its
+  make and model are kept beside that now (`monitorsMoved`, `screens/seen`), so two that
+  exchange their connectors are told apart too. Of two alike none can be told from the
+  other, and nothing is moved then.
+- **Panel Studio:** Escape at "Delete preset?" closes the question and not the whole
+  window. The reason a package was refused stays to be read. The large preview rests
+  while it is scrolled out of sight.
+- **An imported look with an angle of its own** can be changed for another look; the
+  draft was refused. Its turn and its field of view are used too, not only its pitch
+  (`followedKeys`, `seenAs`). A package whose folder has `#` or `?` in its name shows
+  its artwork (`ThemeStateSelection.assetUrl`).
+- **A pinned link** whose file is called as an application's no longer shares that one's
+  own icon settings, name and badge (`hydrateDesktopEntry`, `entryOverlay`).
+- **The right mouse button** pressed while an icon is dragged gives the drag up; the icon
+  stayed in the hand. A press on an item of a folder that is still opening no longer
+  closes the folder.
+
+Round twenty-two, corrected:
+
+- **A trial or draft whose free panel was dragged** to another screen goes on there: a
+  change, `Apply as Active` and Panel Studio's `Apply` work on the panel where it stands
+  now (`PresetPreviewSession::followHost`, `PanelWindow::followDraftedFreePanel`). They
+  were refused until the trial was cancelled.
+- **A free panel on a desktop no screen shows** (another activity's) saves no place from
+  there, however far Plasma has pushed that desktop aside; its place is read once it is
+  shown again (`m_placesOutOfSight`).
+- **A link on a free or Empty panel** called as an application's file no longer takes
+  that application over: its windows, badge and progress show on an icon of its own
+  (`startsApplication`).
+- **Two monitors that exchanged their connectors** keep their panels, and a panel saved
+  for a monitor that is not there stays with it (`monitorsMoved`, `settleMonitors`).
+- **A bar's icons keep their size in edit mode** where the bar has free room, and a full
+  bar with widgets among its icons comes to rest (`roomSpare`, `takeIconFit`).
+- **An angle can be set back** to the one the look before had while another look is tried
+  in Panel Studio (`SettingsEditorModel.dropPanelChange`).
+- **`Reset` in Icon Properties** keeps how a folder opens: its order, icon size and
+  previews are set in its menu (`IconProperties.keptOverride`).
+- **No new bar beside one that fills its edge**, and none brought back there: it got no
+  room and showed as nothing. A bar switched on beside a filling one gets its length, the
+  filling one what is left (`BarRequest::fills`).
+- **A removed bar brought back** stands in its old place in the row of bars
+  (`RemovedPanelStore::Entry::followedBy`, `PanelRegistry::listPanelBefore`).
+- **`arch-dock --toggle-auto-hide`** twice gives a panel its own way of hiding back:
+  `dodge` and `cover` came back as `always` (`keepModeBeforeAutoHide`).
+- **3D icons and icons on a decoration's seat** follow the accent colour and the colour
+  scheme at once, as flat ones do (`IconThemeWatch::coloursChanged`, `themeIconColours`).
+- **The buttons on a preset's card** stay on the card on a desktop with a large font.
+- **A profile's shortcut that another program took** while Arch Dock was not running no
+  longer switches the other profiles' shortcuts off. It waits, the Profiles page names
+  the conflict, and the others can be changed (`ProfileShortcutManager::m_wanted`).
+- **Long names in an opened folder** take the two lines kept for them. The room was
+  measured a pixel or two short, so every long name was cut to one line
+  (`FolderExpansion.nameLineHeight`); names in Chinese, Japanese or Thai letters need
+  more and get it.
+- **A default panel preset made for the other kind of panel** no longer keeps the default
+  icons from a new panel (`applyPresetDefaultsToNewPanel`).
+- **"Make it an Arch Dock bar"** says why the panel stays as it is: an update, a profile
+  waiting to be put right, a panel of Plasma's on that edge, or a copy
+  (`moveEdgePanelIntoBar` answers `{success, message}`).
+
+Round twenty-three, corrected:
+
+- **A long bar with few icons keeps their size in edit mode**, whether its `+` stands
+  outside or on it, and its last widget stays on it: the free room gives way first, from
+  the bar's end, and only then the icons (`rowLaid`, `roomSpare`, `heldBack`).
+- **An icon dragged across a widget** in a bar whose icons are parted by widgets lands
+  where it was let go. The step that notes the drag called `Object.fromEntries`, which
+  Qt's script engine does not have (`iconsStand`); a test now looks for such calls in
+  every script (`scriptsCallOnlyWhatQtsEngineHas`).
+- **Names of two lines** keep both on every way of opening a folder, and the window list
+  keeps two lines for a long title in Chinese, Japanese or Thai letters too
+  (`FolderExpansion.nameLabel`, `WindowPreviewPopup.titleLineHeight`).
+- **A bar whose `Offset` is larger than its edge has room for** stands at the end of the
+  edge with its length; it became a strip of a pixel, or nothing (`placeOnEdge`).
+- **A free panel's motions go at the speed of `Duration` and `Speed`** together, as an
+  edge panel's do (`MotionChannels.profileSpeed`), and its icons' places grow with its
+  `Layout scale`, so what they reach past them is not cut off (`baseCellSize`).
+- **Whole turns stay whole** at every `Motion intensity`: an icon that spins or turns at
+  rest ended askew. The setting is not offered for those motions
+  (`MotionChannels.turnsWhole`).
+- **`Modelled` 3D icons** follow the accent colour and the colour scheme, a moment after
+  the change (`IconModel::followIconTheme`).
+- **A removed panel brought back** goes to its monitor also where that is at another
+  connector by then.
+- **A preset tried after another one** whose free panel was dragged to another screen is
+  tried there; it was refused once (`PresetPreviewSession::beginPreview`). A place drafted
+  in Panel Studio is shown on the screen the panel was dragged to, and `Cancel` puts the
+  panel where it was dropped there (`StudioDraftHost::hostElsewhere`).
+- **`arch-dock --toggle-auto-hide`** turns the hiding of a panel off also when it hid from
+  windows and was set to rest collapsed meanwhile.
+- **A folder pinned to the dock from a drive** that is mounted later opens as a folder
+  again as soon as the drive is there (`DockModel::pinnedFiles`).
+- **Imported artwork in a home folder that moved** (another user name, another computer)
+  is found in the data folder of now, by panels, profiles and removed panels; the panels
+  lost it for good (`followMovedData`).
+
+Round twenty-four, corrected:
+
+- **Icons over stands or holograms** keep their room on a free panel with a larger
+  `Layout scale`: the icons' places had grown with it, the room over them had not
+  (`PanelScene.drawnIconSize`).
+- **A place drafted in Panel Studio** is shown also while the panel edited before is still
+  on its way back after `Cancel`; it was left out until the next change
+  (`showStudioDraftHost`).
+- **A free panel dragged to another screen** while Panel Studio shows a draft of it goes
+  back to where it was dropped there also when a panel is added or removed meanwhile
+  (`StudioDraftHost::followTo`).
+
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
 - **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and
@@ -1180,7 +1358,8 @@ Worth knowing when changing this code:
   other panels' decorations and 3D icons come between them, and is uploaded to
   the graphics card once: even and odd frames have a layer each. Of the body
   the present frame is drawn whole and the next one over it as it comes in;
-  see-through bodies jumped otherwise.
+  see-through bodies jumped otherwise. On a panel that is itself see-through the
+  present one goes meanwhile, so that both together cover as much as one.
 - **A hilt on a curved row** is found from the path as it is drawn now and
   turns with it (`DecorationScene.hiltOnPath`); on a closed row nothing of the
   band runs out past its ends, on an open one 2.5 half widths, on a bar none.
@@ -4943,7 +5122,8 @@ any more ("My current plasma layout don't touch, work only with Arch Dock").
 - Free panels keep apart (2026-10-14; the owner chose "Push it out" and
   "Room for an opening"). Each free panel's widget reports where it is seen
   on the screen - on a 3D panel the box round its platform and icons as
-  drawn (`PanelScene.seenBounds`, from `folderKeepOut`), which can stand
+  drawn (`PanelScene.seenBounds`, from `folderKeepOut`; in Plasma's edit mode
+  as it stands on the desktop, not in the smaller picture of it), which can stand
   away from the widget's box - and the room its folder's smallest opening
   needs there (one child's cell at its nearest icon's drawn size,
   `FolderTrackHost.childExtent` x `PanelScene.drawnIconScale`) with

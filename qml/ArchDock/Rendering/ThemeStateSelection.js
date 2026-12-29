@@ -178,7 +178,8 @@ function assetUrl(theme, assetId) {
             || path.startsWith("image:"))
         return path;
     if (path.startsWith("/"))
-        return "file://" + encodeURI(path);
+        // encodeURI leaves what begins an address's query or its fragment.
+        return "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F");
     return "";
 }
 

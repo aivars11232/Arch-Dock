@@ -149,7 +149,10 @@ scales with it. All built-in profiles use a 170 ms baseline, matching the
 endpoints about the property's *resting* value (0 for translations and
 rotations, 1 for scale and opacity). A symmetric −14°…14° tilt therefore
 narrows to −7°…7° at half intensity, and a 1 → 1.16 swell narrows to 1 → 1.08,
-reproducing the pre-migration behaviour exactly.
+reproducing the pre-migration behaviour exactly. A track that turns the whole
+way round (its angles a multiple of 360° apart, `direction` not `alternate`)
+keeps its angles at every intensity: a part of a turn would jump back at the end
+of each cycle.
 
 ## 7. Renderer requirements
 

@@ -1,9 +1,12 @@
 #include "IconPicture.h"
 
 #include <QDBusConnection>
+#include <QEvent>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QImageReader>
 #include <QPainter>
+#include <QPalette>
 #include <QUrl>
 
 #include <algorithm>
@@ -30,6 +33,15 @@ bool isThemeIcon(const QString &icon)
         && QUrl(icon).scheme().isEmpty();
 }
 
+QString themeIconColours()
+{
+    const QPalette palette = QGuiApplication::palette();
+    QString colours;
+    for (const QPalette::ColorRole role : {QPalette::WindowText, QPalette::Window, QPalette::Highlight, QPalette::HighlightedText})
+        colours += palette.color(QPalette::Active, role).name();
+    return colours;
+}
+
 IconThemeWatch::IconThemeWatch()
 {
     // Said once for every kind of icon (KIconLoader::emitChange), and every
@@ -43,6 +55,13 @@ IconThemeWatch::IconThemeWatch()
     });
     QDBusConnection::sessionBus().connect(QString(), QStringLiteral("/KIconLoader"), QStringLiteral("org.kde.KIconLoader"),
                                           QStringLiteral("iconChanged"), this, SLOT(themeChanged()));
+    if (qGuiApp) qGuiApp->installEventFilter(this);
+}
+
+bool IconThemeWatch::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == qGuiApp && event->type() == QEvent::ApplicationPaletteChange) emit coloursChanged();
+    return false;
 }
 
 IconThemeWatch &IconThemeWatch::instance()

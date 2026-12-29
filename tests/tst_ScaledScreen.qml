@@ -137,13 +137,17 @@ TestCase {
         const rows = []
         for (const size of [40, 47, 52, 61])
             for (const depth of [0, 0.8])
-                rows.push({ tag: size + " px, relief " + depth, size: size, depth: depth })
+                rows.push({ tag: size + " px, relief " + depth, size: size, depth: depth, padding: 18 })
+        // With little padding the look's halo reaches past the panel's box.
+        for (const small of [[52, 0], [24, 8]])
+            rows.push({ tag: small[0] + " px, padding " + small[1], size: small[0], depth: 0, padding: small[1] })
         return rows
     }
 
     function test_noLineShowsBetweenTwoRepeats(data) {
         const scene = createTemporaryObject(panelComponent, testWindow.contentItem, { panelDefinition: {
-            layout: "circular", layoutRadius: 150, iconSize: data.size, appearance: "picture", color: "#ff0000",
+            layout: "circular", layoutRadius: 150, iconSize: data.size, layoutPadding: data.padding,
+            appearance: "picture", color: "#ff0000",
             panelPicture: pictures + "plain-blue.svg", opacity: 1, rendererTier: "procedural2d", panelPictureDepth: data.depth } })
         verify(scene)
         verify(waitForRendering(scene))

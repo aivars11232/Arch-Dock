@@ -69,8 +69,17 @@ QQC2.Pane {
     readonly property real listHeight: !alongWidth ? Math.min(allTiles, longest)
         : rowHeight + (allTiles > longest ? acrossBar.height : 0)
     // Every tile keeps room for as many lines as the longest title takes, up
-    // to two, so that the pictures stand level.
-    readonly property int titleLineHeight: Math.ceil(titleMetrics.lineSpacing)
+    // to two, so that the pictures stand level. Letters the font lacks come from
+    // another one, whose lines may be taller: all the titles set in one line
+    // tell how tall.
+    readonly property int titleLineHeight: Math.ceil(Math.max(titleMetrics.lineSpacing, titleLine.implicitHeight))
+    Text {
+        id: titleLine
+        visible: false
+        font: Kirigami.Theme.defaultFont
+        textFormat: Text.PlainText
+        text: root.pictures ? (root.windows || []).map(window => root.tileTitle(window).replace(/\s+/g, " ")).join(" ") : ""
+    }
     readonly property int titleLines: {
         const room = tileWidth - 2 * inset - 2 * buttonWidth
         const lengths = (windows || []).map(window => titleMetrics.advanceWidth(tileTitle(window)))

@@ -37,9 +37,17 @@ Item {
     // fast it moves.
     property real glowIntensity: 1
     property real lookMotionSpeed: 1
-    readonly property bool energyLook: ["neon", "plasma", "lightning", "aurora", "futuristic"]
-        .includes(String(surfaceStyle.material))
-    readonly property real lookGlow: energyLook ? Math.max(0, Math.min(2, glowIntensity)) : 1
+    readonly property real lookGlow: LayoutEngine.lookGlow(surfaceStyle, glowIntensity)
+    // How far the look's halo shines past the panel's box, where its picture
+    // gets as much room: it was cut off straight there. A bar's band has none.
+    // Whole pixels of the screen, as the picture's repeats are laid in them.
+    readonly property real haloRoom: {
+        if (Number(geometry.bandWidth || 0) > 0 || !surfacePath.points.length) return 0
+        let inset = Infinity
+        for (const point of surfacePath.points)
+            inset = Math.min(inset, point.x, point.y, width - point.x, height - point.y)
+        return Math.ceil(LayoutEngine.haloPast(surfaceStyle, lookGlow, inset) * canvas.ratio) / canvas.ratio
+    }
     readonly property real motionPace: Math.max(0.1, Math.min(3, lookMotionSpeed))
     property string customColor: ""
     property real panelOpacity: 0.9
@@ -766,10 +774,10 @@ Item {
             requestPaint()
         }
 
-        x: -motionClipper.x
-        y: -motionClipper.y
-        width: root.width
-        height: root.height
+        x: -motionClipper.x - root.haloRoom
+        y: -motionClipper.y - root.haloRoom
+        width: root.width + 2 * root.haloRoom
+        height: root.height + 2 * root.haloRoom
         opacity: Math.max(0, Math.min(1, root.panelOpacity))
             * root.motionOpacity * root.surfaceStyle.alpha
         rotation: root.canvasTurn
@@ -794,6 +802,7 @@ Item {
         onPaint: {
             const context = getContext("2d")
             context.reset()
+            context.translate(root.haloRoom, root.haloRoom)
             materialLoaded = isImageLoaded(root.materialSource)
             if (!root.rendererReady || root.surfacePath.points.length === 0
                     || !root.surfaceStyle.trackVisible)
@@ -910,8 +919,8 @@ Item {
         // It stands out where the viewer asks for that on a bar: light and
         // shade laid over the picture, as it moves and shows.
         Loader {
-            x: root.paperBand.x
-            y: root.paperBand.y
+            x: root.haloRoom + root.paperBand.x
+            y: root.haloRoom + root.paperBand.y
             width: root.paperBand.width
             height: root.paperBand.height
             active: GraphicsInfo.api !== GraphicsInfo.Software && width > 1 && height > 1 && canvas.materialLoaded
@@ -948,6 +957,7 @@ Item {
         id: energy
         objectName: "procedural-material-energy"
         anchors.fill: canvas
+        anchors.margins: root.haloRoom
         rotation: canvas.rotation
         transform: [
             Scale {

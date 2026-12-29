@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 #include <optional>
 
@@ -24,6 +25,8 @@ public:
         // Why it went, in plain words for the log and Panel Studio.
         QString cause;
         QVariantMap record;
+        // The panels that were listed after it, the next one first.
+        QStringList followedBy;
     };
 
     static constexpr int MaximumEntries = 10;
@@ -41,7 +44,7 @@ public:
     // entry again (its panel was not removed after all) leaves the store as
     // it was; trim() makes room once the removal has gone through.
     [[nodiscard]] QString keep(const QVariantMap &record, const QString &cause,
-                               QString *error = nullptr);
+                               QString *error = nullptr, const QStringList &followedBy = {});
     // Drops the oldest entries past MaximumEntries.
     [[nodiscard]] bool trim(QString *error = nullptr);
     [[nodiscard]] std::optional<Entry> entry(const QString &key) const;

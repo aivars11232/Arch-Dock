@@ -543,6 +543,7 @@ Item {
                                             ["panelGlowColor", "panelGlowColor"],
                                             ["iconGlowColor", "iconGlowColor"],
                                             ["iconTileGlowColor", "iconTileGlowColor"],
+                                            ["iconTileBorderColor", "iconTileBorderColor"],
                                             ["panelLookColour", "panelLookColour"],
                                             ["pedestalLookColour", "pedestalLookColour"],
                                             ["hologramIconColours", "hologramIconColours"],
@@ -639,24 +640,35 @@ Item {
         layer.enabled: root.glowFades
         layer.effect: root.shaded ? panelFadeEffect : null
 
-        Loader {
-            id: proceduralRenderer
-            objectName: "procedural-surface-fallback"
+        // A layer leaves out whatever lies outside its item, so both looks'
+        // layers are as large as what they draw, which reaches past the
+        // panel's box: a flat look's own halo, and a decoration.
+        Item {
+            objectName: "procedural-surface-layer"
+            readonly property real room: proceduralRenderer.item ? proceduralRenderer.item.haloRoom : 0
 
-            x: -glowFadeHolder.x
-            y: -glowFadeHolder.y
-            width: root.width
-            height: root.height
-            sourceComponent: proceduralComponent
+            x: -room - glowFadeHolder.x
+            y: -room - glowFadeHolder.y
+            width: root.width + 2 * room
+            height: root.height + 2 * room
             visible: !root.skinnedReady && !root.bakedReady && !root.true3DReady && !root.decorationActive
             layer.enabled: (root.flatGlowActive || root.panelHologramDrawn) && visible
             layer.effect: root.panelLayerEffect
+
+            Loader {
+                id: proceduralRenderer
+                objectName: "procedural-surface-fallback"
+
+                x: parent.room
+                y: parent.room
+                width: root.width
+                height: root.height
+                sourceComponent: proceduralComponent
+            }
         }
 
         // A decoration lights itself; a holographic panel's is drawn as
-        // light through this layer, which takes in all the decoration draws:
-        // it reaches past the panel's box, and a layer leaves out whatever
-        // lies outside its item.
+        // light through this layer.
         Item {
             objectName: "panel-decoration-layer"
             x: -root.decorationReach.left - glowFadeHolder.x

@@ -312,6 +312,15 @@ void IconModel::followIconTheme()
     connect(&ArchDock::IconThemeWatch::instance(), &ArchDock::IconThemeWatch::changed, this, [this]() {
         if (ArchDock::isThemeIcon(m_source)) restart();
     });
+    // Drawn in other colours it is another picture, with an object of its own;
+    // looked for once the colours stay, for making one is heavy work.
+    m_newColours.setSingleShot(true);
+    m_newColours.setInterval(250);
+    connect(&m_newColours, &QTimer::timeout, this, [this]() {
+        if (ArchDock::isThemeIcon(m_source)) restart();
+    });
+    connect(&ArchDock::IconThemeWatch::instance(), &ArchDock::IconThemeWatch::coloursChanged,
+            &m_newColours, qOverload<>(&QTimer::start));
 }
 
 IconModel::~IconModel()

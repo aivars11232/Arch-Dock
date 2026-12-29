@@ -97,6 +97,25 @@ TestCase {
         return slot.delegateItem
     }
 
+    // A saved profile's copy has no Indicators switch: the desktop's counts.
+    function test_marksFollowTheDesktopsSwitch() {
+        const preview = createPreview()
+        verify(iconAt(preview, 0).showIndicator)
+        preview.drawnGlobals = { showIndicators: false }
+        tryVerify(function() { return !iconAt(preview, 0).showIndicator })
+    }
+
+    // A free panel's running marks stand under its icons on every layout, as
+    // the desktop draws them; an edge panel's stand along the screen's side.
+    function test_marksStandAsOnTheDesktop() {
+        const free = createPreview({ previewMode: "free", useProvidedEntries: true, panelDefinition: definition({ edge: "free", screenEdge: "free", layout: "vertical" }) })
+        verify(free.panelSceneItem.freeHost && free.panelSceneItem.verticalLayout)
+        verify(!iconAt(free, 0).vertical)
+        const side = createPreview({ previewMode: "vertical", panelDefinition: definition({ edge: "left", screenEdge: "left", layout: "vertical" }) })
+        verify(!side.panelSceneItem.freeHost && side.panelSceneItem.verticalLayout)
+        verify(iconAt(side, 0).vertical)
+    }
+
     function test_continuousRotationIsExplicitlyPlayable() {
         const preview = createPreview({visible: true,
             panelDefinition: definition({edge: "free", layout: "ring", panelRotationMode: "clockwise",
@@ -552,7 +571,7 @@ TestCase {
         compare(createEdgePreview("bottom", "plasma", {}).naturalHeight, 0)
         compare(createEdgePreview("top", "plasma", { hologramIcons: true }).naturalHeight, 0)
         compare(createPreview({ previewMode: "vertical", panelDefinition: definition({ edge: "left" }) }).naturalHeight, 0)
-        compare(createPreview({ previewMode: "free", panelDefinition: definition({ edge: "free" }) }).naturalHeight, 0)
+        compare(createPreview({ previewMode: "free", useProvidedEntries: true, panelDefinition: definition({ edge: "free" }) }).naturalHeight, 0)
     }
 
     // Cards and free panels are drawn as before.
@@ -758,7 +777,7 @@ TestCase {
     // A free panel's icons on a decoration stand bare in its picture, as on
     // the desktop; a picked tile shows.
     function test_decoratedFreePanelPictureHasBareIcons() {
-        const preview = createPreview({ previewMode: "free", panelDefinition: definition({ edge: "free",
+        const preview = createPreview({ previewMode: "free", useProvidedEntries: true, panelDefinition: definition({ edge: "free",
             layout: "circular", panelDecoration: "starship-red-core", iconTilesEnabled: true }) })
         const scene = preview.panelSceneItem
         verify(scene.freeHost)

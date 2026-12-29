@@ -632,6 +632,16 @@ private slots:
                     ++visiblePixels;
         QVERIFY2(visiblePixels > 1000, qPrintable(QStringLiteral("Only %1 mesh pixels").arg(visiblePixels)));
         auto tiltedDefinition = plainValue(scene->property("panelDefinition")).toMap();
+        // The light round a tile: in its own colour, else in the one chosen
+        // for the tile's border; the border's own grey leaves it light blue.
+        for (const auto &[light, border, red, blue] : {std::tuple{"", "#94a3b8", 0.5, 1.0}, {"", "#ff0000", 1.0, 0.0}, {"#00ff00", "#ff0000", 0.0, 0.0}}) {
+            tiltedDefinition.insert(QStringLiteral("iconTileGlowColor"), light);
+            tiltedDefinition.insert(QStringLiteral("iconTileBorderColor"), border);
+            scene->setProperty("panelDefinition", tiltedDefinition);
+            const auto part = [&](int index) { return plainValue(renderer->property("tileGlowRgb")).toList().value(index).toDouble(); };
+            QTRY_COMPARE(part(0), red);
+            QCOMPARE(part(2), blue);
+        }
         for (const double pitch : {10.0, -35.0}) {
             tiltedDefinition.insert(QStringLiteral("scene3DCameraPitch"), pitch);
             scene->setProperty("panelDefinition", tiltedDefinition);

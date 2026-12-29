@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QMutex>
 #include <QPainter>
+#include <QPalette>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -793,6 +794,42 @@ private slots:
         QTRY_VERIFY(looked.size() > 0 && themed.ready() && !themed.making());
         QTRY_COMPARE(helperRuns(), runs + 1);
         QCOMPARE(left.size(), 0);
+        // Drawn in the program's colours it is another picture once those have
+        // changed: its object is looked for again then too, once, however many
+        // colours were passed on the way.
+        looked.clear();
+        const QPalette colours = QGuiApplication::palette();
+        const auto asBefore = qScopeGuard([&] { QGuiApplication::setPalette(colours); });
+        QFile::remove(themes + QStringLiteral("/second/64/archdock-themed.png"));
+        QVERIFY(QFile::copy(picture(QStringLiteral("accent.png"), QColor(90, 200, 90)),
+                            themes + QStringLiteral("/second/64/archdock-themed.png")));
+        // (Qt keeps a theme's pictures until it is told to look again.)
+        QIcon::setThemeSearchPaths({themes});
+        for (int kind = 0; kind < 4; ++kind)
+        {
+            QPalette other = colours;
+            other.setColor(QPalette::Highlight, QColor(200, 40 * kind, 10));
+            QGuiApplication::setPalette(other);
+            QCoreApplication::processEvents();
+        }
+        QTRY_COMPARE(helperRuns(), runs + 2);
+        QTRY_VERIFY(looked.size() > 0 && themed.ready() && !themed.making());
+        QCOMPARE(left.size(), 0);
+    }
+
+    // Some icons of a theme are drawn in the program's colours: a picture made
+    // of one is told when those change.
+    void newColoursAreTold()
+    {
+        const QPalette before = QGuiApplication::palette();
+        const auto back = qScopeGuard([&] { QGuiApplication::setPalette(before); });
+        QSignalSpy told(&IconThemeWatch::instance(), &IconThemeWatch::coloursChanged);
+        const QString colours = ArchDock::themeIconColours();
+        QPalette other = before;
+        other.setColor(QPalette::Highlight, QColor(200, 40, 10));
+        QGuiApplication::setPalette(other);
+        QTRY_VERIFY(told.size() > 0);
+        QVERIFY(ArchDock::themeIconColours() != colours);
     }
 };
 

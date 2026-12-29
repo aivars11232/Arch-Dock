@@ -30,6 +30,7 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QSettings>
+#include <QScreen>
 #include <QTimer>
 #include <QUuid>
 
@@ -523,8 +524,13 @@ ArchDock::ProfileApplyTransaction::Operations PanelWindow::profileOperations()
         }
         auto effective = ProfileDefinition::capture(QStringLiteral("Effective profile"), panels);
         panels = effective.resolved(references, diagnostics);
+        QStringList named;
+        for (const auto &panel : panels) named.append(panel.host.screenId);
+        const QHash<QString, QString> moved = monitorsMoved(named);
         for (auto &panel : panels)
         {
+            // Saved while its monitor was at another connector.
+            panel.host.screenId = moved.value(panel.host.screenId, panel.host.screenId);
             const auto screen = resolveScreen(screenIds, panel.host.screenId, panel.host.screenIndex);
             if (screen.usedFallback && diagnostics) diagnostics->append(panel.identity.id + QStringLiteral(":screen-fallback"));
             panel.host.screenIndex = screen.index;
@@ -831,6 +837,28 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
         candidate = candidate.normalized();
         return true;
     };
+    operations.followHost = [this](PresetPreviewRecord &record, PanelSettingsTransactionDraft &draft) {
+        if (!record.temporary) return followDraftedFreePanel(draft);
+        PanelHost &host = draft.candidatePanel.host;
+        if (host.kind != PanelHostKind::FreeDesktop ||
+            freePanelHostVerification(host.freeDesktopContainmentId, host.freeDockAppletId, record.panelId,
+                host.freeOwnershipToken) != FreePanelHostVerificationOutcome::Missing)
+            return false;
+        const auto found = discoverOwnedFreePanelHost(record.panelId, host.freeOwnershipToken);
+        if (found.outcome != FreePanelHostDiscoveryOutcome::Unique) return false;
+        host.freeDesktopContainmentId = record.containmentId = found.host.desktopContainmentId;
+        host.freeDockAppletId = record.appletId = found.host.dockAppletId;
+        if (found.screenIndex >= 0)
+        {
+            // The next draft is made from the panel as it was before.
+            for (PanelHost *shown : {&host, &draft.previousPanel.host})
+            {
+                shown->screenIndex = found.screenIndex;
+                shown->screenId = screenIdForIndex(found.screenIndex);
+            }
+        }
+        return true;
+    };
     operations.applyHost = [this](const PanelDefinition &previous, const PanelDefinition &candidate, QString *error) {
         if (isBar(candidate))
             return true;
@@ -864,6 +892,14 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
         return true;
     };
     operations.restoreHost = [this](const PresetPreviewRecord &record, const PanelDefinition &, QString *error) {
+        // Dragged onto another screen meanwhile, it stays there.
+        if (!record.temporary && record.snapshot.host.kind == PanelHostKind::FreeDesktop)
+        {
+            (void)followFreePanel(record.panelId);
+            const auto stored = m_panelRegistry.panelDefinition(record.panelId);
+            if (stored && stored->host != record.snapshot.host)
+                return recoverPresetPreviewHost(record, error);
+        }
         return restorePresetPreviewHost(record, error);
     };
     operations.commitExisting = [this, placeKept](const PanelSettingsTransactionDraft &draft, QString *error) {
@@ -1139,9 +1175,10 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
 }
 
 std::optional<QVariantMap> PanelWindow::presetFreeHostGeometry(
-    const ArchDock::PanelDefinition &definition, QString *errorCode, bool *answered) const
+    const ArchDock::PanelDefinition &definition, QString *errorCode, bool *answered, int *plasmaScreen) const
 {
     if (answered) *answered = true;
+    if (plasmaScreen) *plasmaScreen = -2;
     const auto fail = [errorCode]() -> std::optional<QVariantMap> {
         if (errorCode) *errorCode = QStringLiteral("preview-free-geometry-unverified");
         return std::nullopt;
@@ -1162,7 +1199,8 @@ var value = (function() {
         String(widget.readConfig('panelType', '')) !== 'empty' ||
         !['false', '0'].includes(String(widget.readConfig('bootstrapFreeDock', true)).toLowerCase())) return {};
     var g = widget.geometry;
-    return {x: Number(g.x), y: Number(g.y), width: Number(g.width), height: Number(g.height)};
+    return {x: Number(g.x), y: Number(g.y), width: Number(g.width), height: Number(g.height),
+        screen: typeof desktop.screen === 'number' ? desktop.screen : -2};
 })(); print('ARCHDOCK_PREVIEW_GEOMETRY:' + JSON.stringify(value));
 )JS").arg(host.freeDesktopContainmentId).arg(host.freeDockAppletId)
         .arg(plasmaScriptStringLiteral(definition.identity.id)).arg(plasmaScriptStringLiteral(host.freeOwnershipToken)));
@@ -1171,7 +1209,9 @@ var value = (function() {
     if (!reply.isValid() || reply.value().size() > 4096 || !reply.value().trimmed().startsWith(prefix)) return fail();
     const auto document = QJsonDocument::fromJson(reply.value().trimmed().mid(prefix.size()).toUtf8());
     if (!document.isObject()) return fail();
-    const auto geometry = document.object().toVariantMap();
+    auto geometry = document.object().toVariantMap();
+    // The screen its desktop shows on, none for another activity's.
+    const int screen = geometry.take(QStringLiteral("screen")).toInt();
     if (geometry.keys() != QStringList{QStringLiteral("height"), QStringLiteral("width"), QStringLiteral("x"), QStringLiteral("y")}) return fail();
     for (auto it = geometry.cbegin(); it != geometry.cend(); ++it)
     {
@@ -1179,6 +1219,15 @@ var value = (function() {
         const double value = it.value().toDouble(&ok);
         if (!ok || !std::isfinite(value) || std::abs(value) > 1000000 ||
             ((it.key() == QStringLiteral("width") || it.key() == QStringLiteral("height")) && value <= 0)) return fail();
+    }
+    if (plasmaScreen) *plasmaScreen = screen;
+    // The desktop of an activity left for another one waits a screen's width
+    // to the left, and Plasma tells its widgets' places as they are then.
+    const double x = geometry.value(QStringLiteral("x")).toDouble();
+    if (x + geometry.value(QStringLiteral("width")).toDouble() / 2 < 0)
+    {
+        if (const QScreen *shown = screenForPanel(definition.identity.id))
+            geometry.insert(QStringLiteral("x"), x + shown->geometry().width());
     }
     return geometry;
 }
@@ -1570,7 +1619,7 @@ bool PanelWindow::recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &
     if (isBar(record.snapshot))
         return true;
     const auto fail = [errorCode] { if (errorCode) *errorCode = QStringLiteral("preview-recovery-blocked"); return false; };
-    const auto stored = m_panelRegistry.panelDefinition(record.panelId);
+    auto stored = m_panelRegistry.panelDefinition(record.panelId);
     if (record.temporary && !stored) return removePresetPreviewHost(record, errorCode);
     // A panel removed since, or one Plasma no longer has, leaves nothing to
     // put back: a lost one is made again from its own settings. Settings that
@@ -1591,6 +1640,9 @@ bool PanelWindow::recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &
             stored->host.nativeDockAppletId == record.appletId && nativePanelIsOwned(record.panelId, record.containmentId,
                 record.managedToken) ? true : fail();
     }
+    if (stored->host.kind == ArchDock::PanelHostKind::FreeDesktop && followFreePanel(record.panelId))
+        stored = m_panelRegistry.panelDefinition(record.panelId);
+    if (!stored) return fail();
     if (*stored == record.snapshot)
     {
         auto verified = record;
@@ -1614,8 +1666,19 @@ bool PanelWindow::recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &
         const bool keeping = record.phase == QStringLiteral("COMMITTING") || record.phase == QStringLiteral("COMMITTED");
         if (keeping || stored->placement != record.snapshot.placement ||
             record.hostState.keys() != QStringList{QStringLiteral("geometry")}) return true;
-        return setPresetFreeHostGeometry(*stored, record.hostState.value(QStringLiteral("geometry")).toMap(),
-            errorCode, false, ArchDock::FreePanelSize::Kept);
+        QVariantMap geometry = record.hostState.value(QStringLiteral("geometry")).toMap();
+        if (stored->host.freeDesktopContainmentId != record.snapshot.host.freeDesktopContainmentId)
+        {
+            // Its owner dragged it onto another screen during the trial: it
+            // stays there, and its place there is saved.
+            savePlaceOfNewFreePanel(record.panelId);
+            if (editedInPlasma(record.panelId)) return true;
+            const auto standing = presetFreeHostGeometry(*stored, errorCode);
+            if (!standing) return false;
+            for (const QString &key : {QStringLiteral("x"), QStringLiteral("y")})
+                geometry.insert(key, standing->value(key));
+        }
+        return setPresetFreeHostGeometry(*stored, geometry, errorCode, false, ArchDock::FreePanelSize::Kept);
     }
     const ArchDock::PlasmaPanelAdapter adapter([this](const QString &script) { return evaluatePlasmaScriptResultOptional(script); });
     const auto placement = normalizedNativePanelPlacement(*stored);

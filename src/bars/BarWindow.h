@@ -101,8 +101,9 @@ public:
                const EndRoom &ends, int edgeGap, bool gapTakesPointer);
 
     // How long the bar may be before the free room between what stands on it
-    // gives way (the bar's own view leaves it out from there).
-    void setMostLong(int length);
+    // gives way, and how long it can be on its edge at all, before its icons are
+    // drawn smaller (the bar's own view does both).
+    void setMostLong(int length, int room);
     // Whether the bar hides at times (it auto-hides or keeps out of windows'
     // way): it then has KWin's auto-hide edge along its screen edge, by which
     // KWin shows it again when the pointer hits that edge, as it shows

@@ -247,10 +247,13 @@ void BarWindow::place(QScreen *screen, const QString &edge, int start, int lengt
                           << "on" << screen->name();
 }
 
-void BarWindow::setMostLong(int length)
+void BarWindow::setMostLong(int length, int room)
 {
     if (QQuickItem *root = rootObject())
+    {
         root->setProperty("mostLong", length);
+        root->setProperty("roomLong", room);
+    }
 }
 
 void BarWindow::setHides(bool hides, ScreenEdgeManager *edges)

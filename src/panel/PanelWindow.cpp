@@ -28,6 +28,7 @@
 #include <QGuiApplication>
 #include <QProcess>
 #include <QScreen>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QSize>
 #include <QTimer>
@@ -41,6 +42,12 @@
 #include "updates/UpdateHold.h"
 
 using PanelWindowHelpers::fitUtilityWindow;
+
+namespace
+{
+// PanelWindow::m_modesBeforeAutoHide, as the settings keep it.
+QString modesBeforeAutoHideKey() { return QStringLiteral("modesBeforeAutoHide"); }
+}
 
 PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                          QObject *parent)
@@ -347,14 +354,24 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                     return lies(url.isLocalFile() ? url.toLocalFile() : own.customGlyph.trimmed());
                 };
                 const QList<ArchDock::PanelDefinition> panels = m_panelRegistry.panelDefinitions();
-                if (std::any_of(panels.cbegin(), panels.cend(), [&](const ArchDock::PanelDefinition &panel)
+                const bool ofPanels = std::any_of(panels.cbegin(), panels.cend(),
+                                                  [&](const ArchDock::PanelDefinition &panel)
                                 {
                                     const QStringList entries = panel.content.canonicalEntryOrder();
                                     const auto &own = panel.iconStyle.perEntryOverrides;
                                     return std::any_of(entries.cbegin(), entries.cend(), entryLies)
                                         || std::any_of(own.cbegin(), own.cend(), pictureLies);
-                                }))
+                                });
+                // The dock's own pins stand on every panel with the running
+                // applications.
+                const QStringList pinned = m_dockModel.pinnedFiles();
+                const bool ofDock = std::any_of(pinned.cbegin(), pinned.cend(), lies);
+                if (ofPanels && ofDock)
+                    notifyDockAndEntriesRevision();
+                else if (ofPanels)
                     notifyDockRevision();
+                else if (ofDock)
+                    notifyDockEntriesRevision();
             });
     ArchDock::NetworkDrives::instance().watchLocalDrives();
     connect(&m_panelRegistry, &PanelRegistry::revisionChanged, this, [this]
@@ -367,6 +384,18 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     m_barRecordsTimer.setInterval(0);
     connect(&m_barRecordsTimer, &QTimer::timeout, this, &PanelWindow::publishBarRecords);
     connect(&m_panelRegistry, &PanelRegistry::panelsChanged, this, &PanelWindow::scheduleBarRecordsUpdate);
+    QSettings settings;
+    settings.beginGroup(modesBeforeAutoHideKey());
+    for (const QString &panelId : settings.childKeys())
+        m_modesBeforeAutoHide.insert(panelId, settings.value(panelId).toString());
+    settings.endGroup();
+    connect(&m_panelRegistry, &PanelRegistry::panelsChanged, this, [this]
+            {
+                const QStringList kept = m_modesBeforeAutoHide.keys();
+                for (const QString &panelId : kept)
+                    if (!autoHides(panelId))
+                        keepModeBeforeAutoHide(panelId, {});
+            });
     connect(this, &PanelWindow::dockRevisionChanged, this, &PanelWindow::scheduleBarRecordsUpdate);
     connect(this, &PanelWindow::nativePlacementRevisionChanged, this, &PanelWindow::scheduleBarRecordsUpdate);
     connect(this, &PanelWindow::screenRevisionChanged, this, &PanelWindow::scheduleBarRecordsUpdate);
@@ -448,6 +477,9 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     m_screenChangeTimer.setSingleShot(true);
     m_screenChangeTimer.setInterval(100);
     connect(&m_screenChangeTimer, &QTimer::timeout, this, &PanelWindow::handleScreensChanged);
+    m_monitorsSettledTimer.setSingleShot(true);
+    m_monitorsSettledTimer.setInterval(60000);
+    connect(&m_monitorsSettledTimer, &QTimer::timeout, this, &PanelWindow::settleMonitors);
     m_freeHostGraceClock.start();
     m_freeHostRetryTimer.setSingleShot(true);
     m_freeHostRetryTimer.setInterval(15000);
@@ -686,7 +718,11 @@ QVariantMap PanelWindow::entryOverlay(const QVariantMap &entry) const
 {
     QString desktop = entry.value(QStringLiteral("desktopFileName")).toString();
     const auto id = entry.value(QStringLiteral("appId")).toString();
-    if (ArchDock::PanelContent::isUrlEntryId(id))
+    // A pinned file, folder or link is no application of the same name.
+    const bool ownUrl = ArchDock::PanelContent::isUrlEntryId(id);
+    if (id.startsWith(QStringLiteral("file:")) || (ownUrl && !entry.value(QStringLiteral("startsApplication")).toBool()))
+        return {};
+    if (ownUrl)
         desktop = QFileInfo(QUrl::fromEncoded(id.mid(9).toUtf8()).toLocalFile()).fileName();
     if (desktop.isEmpty()) desktop = id;
     if (!desktop.endsWith(QStringLiteral(".desktop"))) desktop += QStringLiteral(".desktop");
@@ -1173,6 +1209,27 @@ bool PanelWindow::restsCollapsed(const QString &panelId) const
     return m_panelRegistry.panelValue(panelId, QStringLiteral("presentationMode")).toString() == QStringLiteral("collapsed");
 }
 
+bool PanelWindow::autoHides(const QString &panelId) const
+{
+    // A panel resting collapsed hides from windows in auto-hide's place.
+    const QString mode = m_panelRegistry.panelValue(panelId, QStringLiteral("visibilityMode")).toString();
+    return mode == QStringLiteral("auto-hide") || (mode == QStringLiteral("dodge") && restsCollapsed(panelId));
+}
+
+void PanelWindow::keepModeBeforeAutoHide(const QString &panelId, const QString &mode)
+{
+    QSettings settings;
+    settings.beginGroup(modesBeforeAutoHideKey());
+    if (mode.isEmpty())
+    {
+        m_modesBeforeAutoHide.remove(panelId);
+        settings.remove(panelId);
+        return;
+    }
+    m_modesBeforeAutoHide.insert(panelId, mode);
+    settings.setValue(panelId, mode);
+}
+
 void PanelWindow::toggleAutoHide()
 {
     if (ArchDock::Updates::UpdateHold::held())
@@ -1188,11 +1245,19 @@ void PanelWindow::toggleAutoHide()
     const auto chosen = std::find_if(ids.cbegin(), ids.cend(), onEdge);
     if (chosen == ids.cend()) return;
     const QString panelId = *chosen;
-    // A panel resting collapsed hides from windows in auto-hide's place.
-    const QString mode = m_panelRegistry.panelValue(panelId, QStringLiteral("visibilityMode")).toString();
-    const bool hides = mode == QStringLiteral("auto-hide")
-        || (mode == QStringLiteral("dodge") && restsCollapsed(panelId));
-    setPanelVisibilityMode(panelId, hides ? QStringLiteral("always") : QStringLiteral("auto-hide"));
+    if (autoHides(panelId))
+    {
+        // Back to the way it hid before, as it is kept until then; one that
+        // rests collapsed by now hides that way too.
+        const QString before = m_modesBeforeAutoHide.value(panelId, QStringLiteral("always"));
+        setPanelVisibilityMode(panelId, before == QStringLiteral("dodge") && restsCollapsed(panelId)
+                                            ? QStringLiteral("always") : before);
+        return;
+    }
+    const QString before = m_panelRegistry.panelValue(panelId, QStringLiteral("visibilityMode")).toString();
+    setPanelVisibilityMode(panelId, QStringLiteral("auto-hide"));
+    if (autoHides(panelId))
+        keepModeBeforeAutoHide(panelId, before);
 }
 
 void PanelWindow::toggleDesktopSuite()

@@ -556,6 +556,7 @@ install(FILES
 qt_add_library(archdock-profile-backend STATIC
   src/persistence/ConfigurationBackup.h src/persistence/ConfigurationBackup.cpp
   src/persistence/FollowedPath.h
+  src/persistence/MovedData.h
   src/persistence/ProfileStore.h src/persistence/ProfileStore.cpp
   src/persistence/RemovedPanelStore.h src/persistence/RemovedPanelStore.cpp
   src/persistence/PendingRemovalStore.h src/persistence/PendingRemovalStore.cpp
@@ -1982,6 +1983,12 @@ if(BUILD_TESTING)
       aRemovalOutlivesAStopOfArchDock
       draftsLeaveAFreePanelsOwnPlace
       aFreePanelMovedByHandKeepsItsPlace
+      aFreePanelDraggedInEditModeIsSavedAfterIt
+      aFreePanelDraggedToAnotherScreenIsFollowed
+      aTrialLetsAFreePanelGoToAnotherScreen
+      aDraftLetsAFreePanelGoToAnotherScreen
+      aDraftIsShownWhileThePanelBeforeIsPutBack
+      aFreePanelOfAnotherActivityKeepsItsPlace
       freePanelsKeepThePlacePlasmaGaveThem
       aProfileAppliedDuringADraftKeepsItsPlace
       aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion
@@ -2015,12 +2022,15 @@ if(BUILD_TESTING)
       aFreePanelHasNoDisplaySetting)
   set_tests_properties(two-screens-test PROPERTIES ENVIRONMENT
     "ARCHDOCK_TWO_SCREENS_TEST=1;QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-two-screens.json;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-cache")
-  # A panel in Plasma that shows on another screen than its own: the same
-  # stand-ins, on the two screens and a private bus of its own.
+  # A panel in Plasma that shows on another screen than its own, and a free
+  # panel whose desktop does: the same stand-ins, on the two screens and a
+  # private bus of its own.
   add_test(NAME plasma-two-screens-test
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
-      aPanelPlasmaMovesToAnotherScreenComesBack)
+      aPanelPlasmaMovesToAnotherScreenComesBack
+      aFreePanelGoesWithItsDesktopToAnotherScreen
+      aTrialGoesOnWhereItsFreePanelWasDragged)
   set_tests_properties(plasma-two-screens-test PROPERTIES RUN_SERIAL TRUE ENVIRONMENT
     "ARCHDOCK_TWO_SCREENS_TEST=1;QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-two-screens.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-two-screens-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-two-screens-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-two-screens-cache")
   # The only screen gone: Qt's stand-in for it, a screen without a size

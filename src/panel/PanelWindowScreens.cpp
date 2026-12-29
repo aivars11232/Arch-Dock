@@ -18,8 +18,12 @@
 #include <QDebug>
 #include <QGuiApplication>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScreen>
 #include <QSet>
+#include <QSettings>
 #include <QTimer>
 
 #include <array>
@@ -44,6 +48,33 @@ QString screenResolutionReasonName(ArchDock::ScreenResolutionReason reason)
         return QStringLiteral("bounded-index-fallback");
     }
     return QStringLiteral("unknown");
+}
+
+// The monitors seen so far (ArchDock::MonitorsSeen), kept in the settings.
+QString monitorsSeenKey() { return QStringLiteral("screens/seen"); }
+
+ArchDock::MonitorsSeen monitorsSeen()
+{
+    const QJsonObject kept = QJsonDocument::fromJson(QSettings{}.value(monitorsSeenKey()).toByteArray()).object();
+    ArchDock::MonitorsSeen seen;
+    const QJsonObject kinds = kept.value(QStringLiteral("kinds")).toObject();
+    for (auto kind = kinds.begin(); kind != kinds.end(); ++kind)
+        seen.kinds.insert(kind.key(), kind.value().toString());
+    for (const QJsonValue &kind : kept.value(QStringLiteral("twins")).toArray())
+        seen.twins.append(kind.toString());
+    return seen;
+}
+
+void keepMonitorsSeen(const ArchDock::MonitorsSeen &seen)
+{
+    if (seen == monitorsSeen())
+        return;
+    QJsonObject kinds;
+    for (auto kind = seen.kinds.begin(); kind != seen.kinds.end(); ++kind)
+        kinds.insert(kind.key(), kind.value());
+    QSettings{}.setValue(monitorsSeenKey(), QJsonDocument(QJsonObject{
+        {QStringLiteral("kinds"), kinds},
+        {QStringLiteral("twins"), QJsonArray::fromStringList(seen.twins)}}).toJson(QJsonDocument::Compact));
 }
 }
 
@@ -386,8 +417,8 @@ bool PanelWindow::panelReportsGuards(const QString &panelId) const
 {
     const auto definition = runtimePanelDefinition(panelId);
     return definition && (definition->host.kind != ArchDock::PanelHostKind::NativeEdge
-        || definition->host.edgeHost == QLatin1String("bar") || definition->host.nativePanelId >= 0
-        || definition->visibility.visible);
+        || definition->visibility.visible
+        || (definition->host.edgeHost != QLatin1String("bar") && definition->host.nativePanelId >= 0));
 }
 
 void PanelWindow::forgetPanelInteraction(const QString &panelId)
@@ -415,11 +446,31 @@ bool PanelWindow::reportFreePanelArea(const QString &panelId, double x, double y
     {
         return false;
     }
+    // Without a size: no screen shows the panel, and nothing keeps clear of it.
+    if (width == 0 && height == 0)
+    {
+        m_freePanelAreas.remove(panelId);
+        return true;
+    }
     const auto sane = [](double value, double limit) { return std::isfinite(value) && std::abs(value) <= limit; };
     if (!sane(x, 1000000) || !sane(y, 1000000) || !sane(width, 100000) || !sane(height, 100000) ||
         width <= 0 || height <= 0 || !sane(room, 10000) || room < 0)
     {
         return false;
+    }
+    // Seen on another screen than the one it is recorded on, as when another
+    // was made the main one: looked for there.
+    const QPoint middle(qRound(x + width / 2), qRound(y + height / 2));
+    const QVariantMap before = m_freePanelAreas.value(panelId);
+    const QScreen *screen = QGuiApplication::screenAt(middle);
+    if (screen && screen != screenForPanel(panelId) &&
+        (before.value(QStringLiteral("x")) != x || before.value(QStringLiteral("y")) != y))
+    {
+        QTimer::singleShot(0, this, [this, panelId]
+        {
+            if (!freePanelInHand(panelId) && !profileBusy() && !ArchDock::Updates::UpdateHold::held())
+                followFreePanel(panelId);
+        });
     }
     m_freePanelAreas.insert(panelId, {{QStringLiteral("panelId"), panelId},
                                       {QStringLiteral("x"), x},
@@ -427,6 +478,8 @@ bool PanelWindow::reportFreePanelArea(const QString &panelId, double x, double y
                                       {QStringLiteral("width"), width},
                                       {QStringLiteral("height"), height},
                                       {QStringLiteral("room"), room}});
+    if (m_placesOutOfSight.remove(panelId))
+        savePlaceOfNewFreePanel(panelId);
     return true;
 }
 
@@ -723,6 +776,17 @@ bool PanelWindow::shouldConcealPanel(const QString &panelId) const
         ArchDock::PanelVisibilityDecision::Conceal;
 }
 
+QHash<QString, QString> PanelWindow::monitorsMoved(const QStringList &named)
+{
+    return ArchDock::monitorsMoved(monitorsSeen(), ArchDock::monitorsPresent(QGuiApplication::screens()), named);
+}
+
+// The monitors have been the same for a while: each panel belongs where it is.
+void PanelWindow::settleMonitors()
+{
+    keepMonitorsSeen(ArchDock::withMonitorsSeen(monitorsSeen(), ArchDock::monitorsPresent(QGuiApplication::screens())));
+}
+
 void PanelWindow::synchronizeScreenAssignments()
 {
     if (profileBusy()) return;
@@ -739,11 +803,47 @@ void PanelWindow::synchronizeScreenAssignments()
     {
         screenIds.append(ArchDock::persistentScreenId(screen));
     }
+    const QList<ArchDock::Monitor> monitors = ArchDock::monitorsPresent(screens);
+    ArchDock::MonitorsSeen seen = monitorsSeen();
+    QStringList there;
+    for (const ArchDock::Monitor &monitor : monitors)
+        there.append(monitor.id + QLatin1Char('\n') + monitor.kind);
+    if (there != m_monitorsThere)
+    {
+        m_monitorsThere = there;
+        m_monitorsSettledTimer.start();
+    }
+
+    const auto isOnTrial = [this](const QString &panelId)
+    { return m_presetAudition && m_presetAudition->previewDefinition(panelId); };
+    QStringList named, stay;
+    ArchDock::MonitorsSeen movable = seen;
+    for (const QString &panelId : m_panelRegistry.panelIds())
+    {
+        named.append(m_panelRegistry.panelValue(panelId, QStringLiteral("screenId")).toString());
+        // (A panel a preset is tried on stays: a change would end the trial.)
+        if (isOnTrial(panelId))
+            movable.kinds.remove(named.last());
+    }
+    const QHash<QString, QString> moved = ArchDock::monitorsMoved(movable, monitors, named);
+    for (const QString &id : std::as_const(named))
+        if (!moved.contains(id))
+            stay.append(id);
+    // What stood where a panel stays is kept while its own monitor may still
+    // come: those at a docking station come one after another.
+    keepMonitorsSeen(ArchDock::withMonitorsSeen(seen, monitors, ArchDock::withAnotherMonitor(seen, monitors, stay)));
 
     for (const QString &panelId : m_panelRegistry.panelIds())
     {
+        const bool onTrial = isOnTrial(panelId);
         const int storedIndex = m_panelRegistry.panelValue(panelId, QStringLiteral("screen")).toInt();
-        const QString storedId = m_panelRegistry.panelValue(panelId, QStringLiteral("screenId")).toString();
+        QString storedId = m_panelRegistry.panelValue(panelId, QStringLiteral("screenId")).toString();
+        // Its monitor is at another connector now: the panel is that one's still.
+        const QString sameMonitor = moved.value(storedId);
+        if (!sameMonitor.isEmpty())
+        {
+            storedId = sameMonitor;
+        }
         const ArchDock::ScreenResolution resolution = ArchDock::resolveScreen(
             screenIds, storedId, storedIndex);
         const int resolvedIndex = resolution.index;
@@ -757,6 +857,10 @@ void PanelWindow::synchronizeScreenAssignments()
                     << "reason" << screenResolutionReasonName(resolution.reason);
         }
         QVariantMap updates;
+        if (!sameMonitor.isEmpty())
+        {
+            updates.insert(QStringLiteral("screenId"), sameMonitor);
+        }
         if (storedIndex != resolvedIndex)
         {
             updates.insert(QStringLiteral("screen"), resolvedIndex);
@@ -764,8 +868,7 @@ void PanelWindow::synchronizeScreenAssignments()
         // A new panel's settings do not name its screen yet. Naming it while a
         // preset is tried on the panel would end the trial, though the panel
         // stays where it is: it is named at the next change or start.
-        if (storedId.isEmpty() && !screenIds.at(resolvedIndex).isEmpty() &&
-            !(m_presetAudition && m_presetAudition->previewDefinition(panelId)))
+        if (storedId.isEmpty() && !screenIds.at(resolvedIndex).isEmpty() && !onTrial)
         {
             updates.insert(QStringLiteral("screenId"), screenIds.at(resolvedIndex));
         }

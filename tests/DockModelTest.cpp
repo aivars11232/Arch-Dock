@@ -45,6 +45,7 @@ private slots:
     void aFolderIsNoApplicationsDesktopFile();
     void pinnedIconsFollowTheirDesktopFiles();
     void aPinnedApplicationShowsWhatTheMenuEditorChanged();
+    void aLinkOnTheDesktopIsPinnedAsAFile();
 
 private:
     QString writeDesktopEntry(const QString &fileName,
@@ -352,6 +353,61 @@ void DockModelTest::folderSnapshotsUseTheBoundedProvider()
         QVERIFY(child.value(QStringLiteral("selectable")).toBool());
     }
     QVERIFY(model.folderEntriesForApplication(QStringLiteral("unknown")).isEmpty());
+}
+
+// The Trash, Home or a "Link to Location" on the desktop is a desktop file that
+// starts no application: pinned, it is opened as the file it is.
+void DockModelTest::aLinkOnTheDesktopIsPinnedAsAFile()
+{
+    const auto write = [this](const QString &name, const QByteArray &text)
+    {
+        QFile file(m_desktopDirectory.filePath(name));
+        return file.open(QIODevice::WriteOnly) && file.write(text) == text.size() ? QUrl::fromLocalFile(file.fileName()) : QUrl{};
+    };
+    const QUrl link = write(QStringLiteral("trash.desktop"),
+                            "[Desktop Entry]\nType=Link\nName=Rubbish\nIcon=user-trash-full\nURL=trash:/\n");
+    const QUrl unnamed = write(QStringLiteral("Somewhere.desktop"), "[Desktop Entry]\nType=Link\nURL=file:///tmp\n");
+    const QUrl nothing = write(QStringLiteral("nothing.desktop"), "[Desktop Entry]\nType=Application\nName=Nothing\n");
+    QVERIFY(link.isValid() && unnamed.isValid() && nothing.isValid());
+    WindowModel windows;
+    DockModel model(windows);
+    QVERIFY(model.hasRoomToPin({link, unnamed}));
+    QVERIFY(model.pinUrl(link));
+    QVERIFY(model.pinUrl(link));
+    QVERIFY(model.pinUrl(unnamed));
+    QVERIFY(!model.pinUrl(nothing));
+    const QVariantList entries = model.panelEntries(QStringLiteral("launcher"));
+    QCOMPARE(entries.size(), 2);
+    const QVariantMap entry = entries.first().toMap();
+    QCOMPARE(entry.value(QStringLiteral("appId")).toString(), model.applicationIdForUrl(link));
+    QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Rubbish"));
+    QCOMPARE(entry.value(QStringLiteral("iconName")).toString(), QStringLiteral("user-trash-full"));
+    QVERIFY(!entry.value(QStringLiteral("isFolder")).toBool());
+    QCOMPARE(model.urlForApplicationId(model.applicationIdForUrl(link)), link);
+    QCOMPARE(entries.last().toMap().value(QStringLiteral("displayName")).toString(), QStringLiteral("Somewhere"));
+
+    // An application whose file is called the same is another thing.
+    const QByteArray dataHome = qgetenv("XDG_DATA_HOME");
+    const auto restore = qScopeGuard([&]
+    {
+        if (dataHome.isNull())
+            qunsetenv("XDG_DATA_HOME");
+        else
+            qputenv("XDG_DATA_HOME", dataHome);
+    });
+    const QDir own(m_desktopDirectory.filePath(QStringLiteral("own-data")));
+    QVERIFY(own.mkpath(QStringLiteral("applications")));
+    qputenv("XDG_DATA_HOME", own.path().toUtf8());
+    QFile application(own.filePath(QStringLiteral("applications/trash.desktop")));
+    QVERIFY(application.open(QIODevice::WriteOnly));
+    application.write("[Desktop Entry]\nType=Application\nName=Bin emptier\nIcon=edit-clear\nExec=/bin/true\n");
+    application.close();
+    DockModel restarted(windows);
+    const QVariantMap kept = restarted.panelEntries(QStringLiteral("launcher")).first().toMap();
+    QCOMPARE(kept.value(QStringLiteral("displayName")).toString(), QStringLiteral("Rubbish"));
+    QCOMPARE(kept.value(QStringLiteral("iconName")).toString(), QStringLiteral("user-trash-full"));
+    QCOMPARE(kept.value(QStringLiteral("desktopFileName")).toString(), QString{});
+    QVERIFY(kept.value(QStringLiteral("stableIdentity")).toString().startsWith(QStringLiteral("free.")));
 }
 
 void DockModelTest::freeEntriesUseCanonicalIdentity()

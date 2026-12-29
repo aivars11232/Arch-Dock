@@ -27,10 +27,14 @@ IconPictureSource iconPictureSource(const QString &icon);
 QImage iconPicture(const IconPictureSource &source);
 // Whether that is a theme's icon, by its name.
 bool isThemeIcon(const QString &icon);
+// The program's colours a theme's icon may be drawn in, by name.
+QString themeIconColours();
 
 // Says when the system's icon theme changed. A picture made of a theme's icon
 // (one drawn into a decoration, a 3D object made of it) is made anew then; its
-// name stays the same. Kept for whoever makes one, on the program's own thread.
+// name stays the same. And when the program's colours changed, which some icons
+// of a theme are drawn in. Kept for whoever makes one, on the program's own
+// thread.
 class IconThemeWatch : public QObject
 {
     Q_OBJECT
@@ -40,8 +44,11 @@ public:
     // How often it has changed.
     int revision() const { return m_revision; }
 
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 signals:
     void changed();
+    void coloursChanged();
 
 public slots:
     void themeChanged();

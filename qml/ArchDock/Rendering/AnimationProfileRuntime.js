@@ -1,4 +1,5 @@
 .pragma library
+.import "MotionChannels.js" as MotionChannels
 
 // Trigger dispatch and deterministic track composition for animation profiles.
 //
@@ -201,8 +202,11 @@ function scaledDuration(duration, state) {
 // Intensity scales both endpoints about the property's resting value, so a
 // symmetric oscillation narrows towards its centre rather than drifting off it:
 // a -14..14 tilt becomes -7..7 at half intensity, and a 1 -> 1.16 swell becomes
-// 1 -> 1.08. This reproduces the pre-migration arithmetic exactly.
+// 1 -> 1.08. This reproduces the pre-migration arithmetic exactly. A whole turn
+// stays one.
 function scaledEndpoint(value, property, track, state) {
+    if (MotionChannels.turnsWhole(property, track))
+        return number(value, 0);
     var rest = restingValue(property);
     var intensity = clamp(number(state.intensity, 1), 0, 10);
     var trackScale = clamp(number(track.intensityScale, 1), 0, 10);

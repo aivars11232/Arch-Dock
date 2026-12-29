@@ -164,8 +164,7 @@ Item {
         : PlatformGeometry.standTopOffset(pedestalLayout, logicalSize)
     // The stand's drawn bottom edge below this item's top, in its own
     // pixels, for whatever stands under the stand (a folder child's name).
-    readonly property real standDrawnBottom: pedestalDrawn
-        ? root.mapFromItem(pedestalLayer, 0, pedestalLayer.height).y : height
+    readonly property real standDrawnBottom: pedestalDrawn ? height / 2 + standTop + pedestalLayout.height : height
     // The icon at rest in this scene's coordinates: in its cell, or away
     // from it over its stand or in its hologram's light - not following
     // its motion or magnification - where the pointer finds it.
@@ -178,6 +177,16 @@ Item {
         panelTileDrawn ? Math.max(Math.max(0, logicalSize - 2 * Math.max(1, logicalSize * 0.04)) / Math.max(1, logicalSize)
                                   * Number(resolvedIconStyle.diameter || 1), tileHolding) : 1,
         styleDrawsTile ? styleTileGrowth : 1)
+    // How far the tile, with its motion, reaches out of the icon's place on
+    // each side: its glow is drawn from a picture, which holds it whole. In
+    // steps, so that the picture is not made anew all through a motion.
+    readonly property int tileGlowRoom: {
+        if (!tileGlowActive) return 0
+        const motion = resolvedTileMotion
+        const reach = restingReach * motion.scale * Math.max(motion.scaleX, motion.scaleY)
+            * (motion.rotateZ % 90 === 0 ? 1 : Math.SQRT2) + Math.max(Math.abs(motion.x), Math.abs(motion.y))
+        return Math.max(0, Math.ceil((reach - logicalSize / 2) / 8) * 8)
+    }
     // How far the icon reaches from its middle at rest as drawn: its tile
     // with its own options and none of its motion, as a 3D bubble is sized.
     // An edge panel that holds its icons whole grows them by this.
@@ -623,7 +632,7 @@ Item {
     // the solid is not cut again for either.
     readonly property string solidLayout: [logicalSize, glyph.width, glyph.height, tileRenderingEnabled,
         tileRenderingEnabled ? tileValue("iconTileIconScale", 100, 25, 150) : "",
-        glyphTint, glyphIsMask, symbolInk, resolvedIconStyle.styleId,
+        glyphTint, glyphIsMask, symbolInk, themeInk, resolvedIconStyle.styleId,
         styledLayersActive && showReflection && styleReflection.layerCount > 0].join("|")
     // The layout the solid was last taken with.
     property string solidLayoutTaken: ""
@@ -711,7 +720,12 @@ Item {
     onResolvedIconSourceChanged: if (solidWanted) refreshSolid()
     // A new icon theme has another picture for an icon it names: that is
     // looked for again, and the solid and its picture are made of it.
-    readonly property int iconThemes: /[\/:]/.test(String(resolvedIconSource || "")) ? 0 : solidCutter.iconThemes
+    readonly property bool themedIcon: !/[\/:]/.test(String(resolvedIconSource || ""))
+    readonly property int iconThemes: themedIcon ? solidCutter.iconThemes : 0
+    // The colours of the colour scheme a theme's icon may be drawn in (a
+    // folder in the accent colour), besides that of the letters.
+    readonly property string themeInk: themedIcon
+        ? [Kirigami.Theme.highlightColor, Kirigami.Theme.highlightedTextColor, Kirigami.Theme.backgroundColor].join() : ""
     property bool glyphReloads: false
     onIconThemesChanged: {
         glyphReloads = true
@@ -813,10 +827,16 @@ Item {
                 return fits(surface, root.pedestalTexture === "material" ? surface : String(root.pedestalTexture))
             }
             readonly property real glowReach: root.tileValue("pedestalGlowReach", 0.75, 0, 1)
-            readonly property real margin: 2
+            // What a wobble or a spin takes above and below that, all the while
+            // the same, so that the canvas keeps its size.
+            readonly property int turnRoom: !root.pedestalDrawn ? 0
+                : Math.ceil(root.pedestalLayout.unit * PlatformGeometry.pedestalTurnRoom(root.pedestalAnimation,
+                    root.pedestalKind, root.pedestalLayout.depth / Math.max(1e-6, root.pedestalLayout.unit),
+                    root.pedestalLayout.tilt))
+            readonly property real margin: 2 + turnRoom
             readonly property real standWidth: root.pedestalLayout.width
             readonly property real standHeight: root.pedestalLayout.height
-            width: standWidth + 2 * margin
+            width: standWidth + 4
             height: standHeight + 2 * margin
             x: (standFrame.width - width) / 2
             // Its top edge at its place in the frame: the Lift gap, or a
@@ -1039,7 +1059,7 @@ Item {
                     }
                     return
                 }
-                const s = Math.max(width, height) / 512 * 1.1
+                const s = Math.max(width, height - 2 * turnRoom) / 512 * 1.1
                 context.scale(s, s)
                 const reach = Math.ceil(Math.hypot(width, height) / 2 / s) + 2
                 // The texture's middle on the stand's middle, as on a 3D
@@ -1485,6 +1505,7 @@ Item {
             id: tileGlowFrame
             objectName: "icon-tile-glow"
             anchors.fill: parent
+            anchors.margins: -root.tileGlowRoom
             layer.enabled: root.tileGlowActive
             layer.effect: root.shaded ? tileGlowEffect : null
             Component {
@@ -1502,6 +1523,7 @@ Item {
 
                 objectName: "icon-layer-base"
                 anchors.fill: parent
+                anchors.margins: root.tileGlowRoom
                 opacity: root.resolvedTileMotion.opacity
                 transform: [
                     Scale {

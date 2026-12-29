@@ -119,6 +119,9 @@ PlasmoidItem {
     // none }), whether that one's place among the icons changes too, and which
     // icon it then stands before ("" for the last place).
     property var barCuts: []
+    // Set by the bar: how much smaller than set the icons are drawn, for all
+    // that stands on the bar to have room on its edge.
+    property real barLengthFit: 1
     signal barPartsStart(var heads, bool ordered, string before)
     function moveAmongParts(movedId, targetId, beforeId) {
         const heads = FreeEntryPolicy.partHeads(barGroups, movedId, targetId, beforeId)
@@ -213,7 +216,10 @@ PlasmoidItem {
     readonly property bool plasmaEditing: DockWindowPolicy.plasmaEditing(plasmaEditMode,
         plasmaPanel !== null && plasmaPanel.userConfiguring === true)
     readonly property real iconSize: Number(configuration.iconSize || 52)
+    // How large the place of an icon is, as LayoutEngine.metrics makes it: a free
+    // panel's by its layout's scale.
     readonly property real baseCellSize: LayoutEngine.edgeCellSize(iconSize)
+        * (freeSurface ? Math.max(16, iconSize * Number(configuration.layoutScale || 1)) / iconSize : 1)
     // Icons on stands, floating as holograms, or grown, swollen and hopping
     // past their panel reach past it, which would cut them. A Plasma edge
     // panel always shown draws its dock in Arch Dock's own window over the
@@ -359,8 +365,8 @@ PlasmoidItem {
     }
     // Profile timings are declared against a 170 ms baseline, so passing the
     // ratio keeps the user's animation-duration setting authoritative.
-    readonly property real motionSpeedScale:
-        170 / Math.max(80, Math.min(1200, Number(motionDuration) || 170))
+    readonly property real motionSpeedScale: configuration.reducedMotion
+        ? 1 : MotionChannels.profileSpeed(configuration.animationDuration, configuration.animationSpeed)
     readonly property string effectiveRendererTier:
         String(configuration.effectiveRendererTier || "")
     readonly property bool sceneInputEnabled: freeSurface
@@ -709,6 +715,21 @@ PlasmoidItem {
     function followParent() {
         holdPlasmaPanelDrops()
         desktopContainer = findDesktopContainer()
+        // Dragged onto another screen, a free panel is in a container of that
+        // screen's desktop: moved by its owner, and followed there.
+        const dock = activeDockRepresentation
+        if (dock && desktopContainer && dock.reportedArea !== null
+                && dock.placedContainer !== desktopContainer) {
+            dock.placedContainer = desktopContainer
+            dock.placeChanged(true)
+        }
+    }
+    // The desktop's own item, which fills the screen - but in Plasma's edit
+    // mode, which draws the whole desktop smaller and further in. A place on
+    // the desktop is taken from it then.
+    function desktopInEditMode() {
+        const container = plasmaEditMode ? findDesktopContainer() : null
+        return container && container.layout ? container.layout.containmentItem || null : null
     }
     // The desktop's container holding this widget, null in a panel. (That it has
     // an edit frame of its own is asked here: the frame's setting read where it
@@ -934,10 +955,12 @@ PlasmoidItem {
             // is taken from where the area itself lies on the screen. (Set
             // within the area as asked, the panel stood as much lower as the
             // top panel is high, and each place read back and set again moved
-            // it lower once more.) An older Arch Dock's command gave its place
-            // in the widget area itself.
+            // it lower once more. Taken from where it lies on its own desktop,
+            // which fills the screen: Plasma's edit mode draws that smaller,
+            // and another activity's waits beside the screen.) An older
+            // Arch Dock's command gave its place in the widget area itself.
             const target = DockWindowPolicy.freeTarget(command.requested,
-                container.layout.mapToItem(null, 0, 0), command.requested.space);
+                container.layout.mapToItem(container.layout.containmentItem || null, 0, 0), command.requested.space);
             const position = container.applet.mapToItem(container.layout, 0, 0);
             container.x += target.x - position.x;
             container.y += target.y - position.y;
@@ -971,8 +994,11 @@ PlasmoidItem {
                 // A profile's place in 3D is no edit of Panel Studio's, open on it.
                 if (requested.keepApart !== true && root.activeDockRepresentation)
                     root.activeDockRepresentation.placeBeforeEdit = root.activeDockRepresentation.placeInSpace();
-                container.width = requested.width + container.leftPadding + container.rightPadding;
-                container.height = requested.height + container.topPadding + container.bottomPadding;
+                // Read in Plasma's edit mode, a size is as small as the desktop is drawn then.
+                if (!root.plasmaEditMode) {
+                    container.width = requested.width + container.leftPadding + container.rightPadding;
+                    container.height = requested.height + container.topPadding + container.bottomPadding;
+                }
                 root.pendingAuditionGeometry = {raw: raw, requested: requested, container: container};
                 auditionGeometryMove.restart();
             });
@@ -1531,8 +1557,10 @@ PlasmoidItem {
         visible: !root.freeSurface && !root.drawsBarSurface && root.panelId.length > 0
         // A panel that stays as it is says so for a few seconds.
         onTriggered: root.callDock("moveEdgePanelIntoBar", [root.panelId, Number(Plasmoid.id)], function(reply) {
-            if (root.normalizeReply(reply) === false)
-                root.showRefusal(qsTr("This panel could not be made an Arch Dock bar. If it is a copy of another panel, use that one; otherwise try again in a moment."))
+            const result = root.normalizeReply(reply)
+            if (result && result.success === false)
+                root.showRefusal(String(result.message || "")
+                    || qsTr("This panel could not be made an Arch Dock bar. Try again in a moment."))
         }, function() {
             root.showRefusal(dockService.registered
                 ? qsTr("Arch Dock did not answer. Try again in a moment.")
@@ -1570,8 +1598,10 @@ PlasmoidItem {
             // close to another, it moves straight away from it, just far
             // enough. Starting up, a profile or a preview moves nothing.
             // Where it comes to rest after a move on the desktop, or after
-            // moving away itself, is saved.
+            // moving away itself, is saved. One that no screen shows - its
+            // activity is another, or its screen is gone - is in nobody's way.
             property var reportedArea: null
+            property bool areaTold: false
             property double reportedSeen: 0
             property bool settledSinceStart: false
             property bool keepApartArmed: false
@@ -1603,13 +1633,19 @@ PlasmoidItem {
                 onTriggered: {
                     if (!representation.editedInSpace
                             && representation.placeInSpace() !== representation.placeBeforeEdit)
-                        representation.placeChanged()
+                        representation.placeChanged(true)
                 }
             }
             function seenArea() {
                 const bounds = panelScene.seenBounds()
-                const a = panelScene.mapToGlobal(bounds.x, bounds.y)
-                const b = panelScene.mapToGlobal(bounds.x + bounds.width, bounds.y + bounds.height)
+                const desktop = root.desktopInEditMode()
+                const onScreen = function(x, y) {
+                    if (!desktop) return panelScene.mapToGlobal(x, y)
+                    const at = panelScene.mapToItem(desktop, x, y)
+                    return { x: at.x + representation.Screen.virtualX, y: at.y + representation.Screen.virtualY }
+                }
+                const a = onScreen(bounds.x, bounds.y)
+                const b = onScreen(bounds.x + bounds.width, bounds.y + bounds.height)
                 return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
                          width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }
             }
@@ -1621,14 +1657,46 @@ PlasmoidItem {
                 onTriggered: representation.settledSinceStart = true
             }
             // A change of place: one its owner made arms the distance check,
-            // once the panel has stood still a few seconds after starting.
-            function placeChanged() {
+            // once the panel has stood still a few seconds after starting. On
+            // the desktop its owner moves it in Plasma's edit mode only. The
+            // place Plasma gives it at another resolution or beside another
+            // panel is saved, and pushes nothing: Plasma places them all then,
+            // and one looked up the others' places while they were still old.
+            function placeChanged(byOwner) {
                 const settled = settledSinceStart
-                if (root.commandedMove)
+                if (root.commandedMove) {
                     keepApartArmed = keepApartArmed || (settled && root.commandedMoveKeepsApart)
-                else if (settled && !movingItself)
-                    keepApartArmed = placeToSave = true
+                } else if (settled && !movingItself) {
+                    placeToSave = true
+                    keepApartArmed = keepApartArmed || byOwner || root.plasmaEditMode
+                }
                 areaReport.restart()
+            }
+            // The screen's size or place changed: what Plasma then does to the
+            // panel's size is not its owner's doing.
+            Timer {
+                id: screenSettles
+                interval: 3000
+            }
+            function screenChanged() {
+                if (!root.freeSurface) return
+                screenSettles.restart()
+                areaReport.restart()
+            }
+            Connections {
+                target: representation.Screen
+                function onWidthChanged() { representation.screenChanged() }
+                function onHeightChanged() { representation.screenChanged() }
+                function onVirtualXChanged() { representation.screenChanged() }
+                function onVirtualYChanged() { representation.screenChanged() }
+            }
+            Window.onWindowChanged: if (root.freeSurface) areaReport.restart()
+            // Held by its frame in Plasma's edit mode, when Plasma keeps no
+            // place for it until it is let go.
+            function heldByFrame() {
+                const container = root.freeSurface && root.plasmaEditMode ? root.findDesktopContainer() : null
+                return container !== null && typeof container.layout.itemIsManaged === "function"
+                    && !container.layout.itemIsManaged(container)
             }
             // A free panel Plasma had no room for at the size it first asked
             // takes its place on the desktop once it asks for another one.
@@ -1656,10 +1724,17 @@ PlasmoidItem {
             function reportArea() {
                 if (!root.freeSurface || root.panelId.length === 0 || !dockService.registered) return
                 if (!placedContainer) placedContainer = root.findDesktopContainer()
+                if (hostConcealed || Window.window === null) {
+                    if (areaTold) root.callDock("reportFreePanelArea", [root.panelId, 0, 0, 0, 0, 0])
+                    areaTold = movingItself = root.commandedMove = false
+                    savePlace()
+                    return
+                }
                 const area = seenArea()
                 if (!(area.width > 0 && area.height > 0)) return
                 const room = folderTrack.childExtent * panelScene.drawnIconScale()
                 root.callDock("reportFreePanelArea", [root.panelId, area.x, area.y, area.width, area.height, room])
+                areaTold = true
                 // How much of its track its icons get at its size as drawn,
                 // however it is tilted: how many it holds follows it.
                 const seen = panelScene.seenTrackFactor(16, false)
@@ -1678,24 +1753,36 @@ PlasmoidItem {
                     savePlace()
                 }
             }
-            // Arch Dock reads the place from Plasma itself.
+            // Arch Dock reads the place from Plasma itself, which gives it as
+            // drawn: in its edit mode, on the smaller desktop, a wrong one. It
+            // is saved once that is over.
             function savePlace() {
-                if (!placeToSave) return
+                if (!placeToSave || root.plasmaEditMode) return
                 placeToSave = false
                 root.callDock("freePanelMoved", [root.panelId])
             }
             function keepApart(area, room) {
                 root.callDock("freePanelAreas", [root.panelId], function(reply) {
                     const value = root.normalizeReply(reply)
-                    const others = (Array.isArray(value) ? value : []).map(function(other) {
-                        return { x: Number(other.x), y: Number(other.y), width: Number(other.width),
-                                 height: Number(other.height),
-                                 gap: Math.max(room, Number(other.room) || 0) + 8 }
-                    })
                     const screen = { x: representation.Screen.virtualX, y: representation.Screen.virtualY,
                                      width: representation.Screen.width, height: representation.Screen.height }
+                    // Of a panel on another screen only what reaches onto this
+                    // one: no folder opens past its own screen.
+                    const others = (Array.isArray(value) ? value : []).map(function(other) {
+                        const left = Math.max(screen.x, Number(other.x)), top = Math.max(screen.y, Number(other.y))
+                        return { x: left, y: top,
+                                 width: Math.min(screen.x + screen.width, Number(other.x) + Number(other.width)) - left,
+                                 height: Math.min(screen.y + screen.height, Number(other.y) + Number(other.height)) - top,
+                                 gap: Math.max(room, Number(other.room) || 0) + 8 }
+                    }).filter(function(other) { return other.width > 0 && other.height > 0 })
                     const move = LayoutEngine.keepApart(area, others, screen)
                     const container = placedContainer || root.findDesktopContainer()
+                    if (heldByFrame()) {
+                        // Taken in hand again meanwhile.
+                        keepApartArmed = true
+                        areaReport.restart()
+                        return
+                    }
                     if (Math.hypot(move.x, move.y) < 0.5 || !container || !container.layout
                             || typeof container.layout.save !== "function") {
                         savePlace()
@@ -1713,6 +1800,10 @@ PlasmoidItem {
                 id: areaReport
                 interval: 400
                 onTriggered: {
+                    if (representation.heldByFrame()) {
+                        restart()
+                        return
+                    }
                     representation.reportArea()
                     representation.checkCovered()
                 }
@@ -1762,10 +1853,17 @@ PlasmoidItem {
             Connections {
                 target: representation.placedContainer
                 ignoreUnknownSignals: true
-                function onXChanged() { representation.placeChanged() }
-                function onYChanged() { representation.placeChanged() }
-                function onWidthChanged() { representation.placeChanged() }
-                function onHeightChanged() { representation.placeChanged() }
+                function onXChanged() { representation.placeChanged(false) }
+                function onYChanged() { representation.placeChanged(false) }
+                // Grown with its icons or a setting.
+                function onWidthChanged() { representation.placeChanged(!screenSettles.running) }
+                function onHeightChanged() { representation.placeChanged(!screenSettles.running) }
+            }
+            Connections {
+                target: root
+                function onPlasmaEditModeChanged() {
+                    if (root.freeSurface && !root.plasmaEditMode) areaReport.restart()
+                }
             }
             Connections {
                 target: dockService
@@ -2204,6 +2302,7 @@ PlasmoidItem {
                     hideWindowPreview()
                     hideFolderExpansion()
                 }
+                if (root.freeSurface) areaReport.restart()
             }
             onAuthoritativeHostChanged: {
                 publishHostConcealed()
@@ -2447,6 +2546,7 @@ PlasmoidItem {
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
                     barCuts: root.drawsBarSurface ? root.barCuts : []
+                    barLengthFit: root.barLengthFit
                     barGlassPlaces: root.drawsBarSurface ? root.barGlassPlaces || [] : []
                     barHasWidgets: root.drawsBarSurface && root.barHasWidgets
                     barEmptyRoom: emptyHint.signs
@@ -2810,6 +2910,9 @@ PlasmoidItem {
                             tileShape: root.configuration.iconShape
                             tileSettings: root.configuration
                             pedestalOnPath: false
+                            // Its stand stands on the bar as the dock's own do.
+                            standsOnPanel: true
+                            panelThickness: root.bandCrossSize
                             screenEdge: root.drawnEdge
                             appearance: root.configuration.appearance
                             vertical: root.vertical

@@ -86,18 +86,30 @@ function resized(changes) {
     return hasOwn(changes, "width") || hasOwn(changes, "height");
 }
 
-// A value like the saved one is no change. Only the icon size can be one:
-// an edge panel made thicker or thinner takes its icons with it unless the
-// icon size is set too, so the saved size chosen beside a new width or
-// height is kept until the panel has its saved size again.
+// Whether it changes the panel's look, whose angles the panel is seen from.
+function lookChanged(changes) {
+    return ["panelThemeId", "completeThemeId", "rendererTier"].some(function(key) { return hasOwn(changes, key); });
+}
+
+// Whether a setting follows something the draft changes (followedKeys).
+function follows(changes, key) {
+    return key === "iconSize" ? resized(changes) : followedKeys.includes(key) && lookChanged(changes);
+}
+
+// A value like the saved one is no change. Only one that follows others can
+// be: an edge panel made thicker or thinner takes its icons with it unless the
+// icon size is set too, so the saved size chosen beside a new width or height
+// is kept until the panel has its saved size again; as is the saved angle
+// beside another look, until the panel has its saved look again.
 function changedValue(changes, baseline, key, value) {
     let result = copyMap(changes);
-    if (equivalent(value, baseline[key]) && !(key === "iconSize" && resized(changes)))
+    if (equivalent(value, baseline[key]) && !follows(changes, key))
         result = withoutKey(changes, key);
     else
         result[key] = value;
-    if (hasOwn(result, "iconSize") && !resized(result) && equivalent(result.iconSize, baseline.iconSize))
-        result = withoutKey(result, "iconSize");
+    for (const followed of followedKeys)
+        if (hasOwn(result, followed) && !follows(result, followed) && equivalent(result[followed], baseline[followed]))
+            result = withoutKey(result, followed);
     return result;
 }
 
@@ -247,11 +259,25 @@ function setPanelValue(session, key, value) {
         return session;
     const result = copySession(session);
     result.panelChanges = changedValue(session.panelChanges, session.panelBaseline, key, value);
+    // An angle both the saved one and the drafted look's own needs no setting.
+    if (key !== "iconSize" && followedKeys.includes(key) && equivalent(value, session.panelBaseline[key])
+            && (session.panelFields || []).some(function(field) { return field.key === key && equivalent(field.defaultValue, value); }))
+        result.panelChanges = withoutKey(result.panelChanges, key);
     if (hasOwn(session.settledValues, key))
         result.settledValues = withoutKey(session.settledValues, key);
     result.status = "editing";
     result.errorCode = "";
     result.errorMessage = "";
+    return result;
+}
+
+// The draft without its change to a setting: that is as saved again, or goes
+// on following others.
+function dropPanelChange(session, key) {
+    if (!session || !session.loaded || !hasOwn(session.panelChanges, key))
+        return session;
+    const result = setPanelValue(session, key, session.panelBaseline[key]);
+    result.panelChanges = withoutKey(result.panelChanges, key);
     return result;
 }
 
@@ -335,7 +361,11 @@ function stageLookValues(session, values) {
     for (const key of Object.keys(values || {})) {
         if (!hasOwn(result.panelBaseline, key) && hasOwn(session.flatLookValues, key))
             result.panelBaseline[key] = copyValue(session.flatLookValues[key]);
-        result = setPanelValue(result, key, copyValue(values[key]));
+        // (A look brings no angle as one the user chose.)
+        if (key !== "iconSize" && followedKeys.includes(key) && equivalent(values[key], result.panelBaseline[key]))
+            result = dropPanelChange(result, key);
+        else
+            result = setPanelValue(result, key, copyValue(values[key]));
     }
     return result;
 }
@@ -443,6 +473,12 @@ function settledBy(drafted, projected) {
     return result;
 }
 
+// Values that follow others while the user has not set them, and are sent only
+// where they have: an edge panel's icons follow its thickness
+// (preparePanelSettingsDraftOn), and the angles a panel is seen from are its
+// look's. The backend keeps those the panel has of its own.
+const followedKeys = ["iconSize", "bakedTilt", "scene3DCameraPitch", "scene3DCameraYaw", "scene3DFieldOfView"];
+
 function transactionPanelCandidate(session) {
     const candidate = session && session.loaded ? draftedValues(session) : {};
     // Projected controls supply preview values. Submit newly exposed fields
@@ -452,10 +488,9 @@ function transactionPanelCandidate(session) {
                 && !hasOwn(session.panelChanges, key))
             delete candidate[key];
     }
-    // An icon size sent is one the user set: left out, the icons of an edge
-    // panel follow its thickness (preparePanelSettingsDraftOn).
-    if (!hasOwn(session.panelChanges, "iconSize"))
-        delete candidate.iconSize;
+    for (const key of followedKeys)
+        if (!hasOwn(session.panelChanges, key))
+            delete candidate[key];
     return candidate;
 }
 
@@ -632,8 +667,10 @@ function withProjection(session, projection) {
     for (const key of session.restoredLookKeys || [])
         if (hasOwn(session.panelChanges, key)) result.panelChanges[key] = session.panelChanges[key];
     const projectedValues = projection.panelValues || {};
-    result.followingValues = hasOwn(result.panelBaseline, "iconSize") && hasOwn(projectedValues, "iconSize")
-        && !hasOwn(result.panelChanges, "iconSize") ? { iconSize: projectedValues.iconSize } : {};
+    result.followingValues = {};
+    for (const key of followedKeys)
+        if (hasOwn(result.panelBaseline, key) && hasOwn(projectedValues, key) && !hasOwn(result.panelChanges, key))
+            result.followingValues[key] = projectedValues[key];
     result.settledValues = settledBy(draftedValues(result), projectedValues);
     result.flatLookValues = copyValue(projection.flatLookValues || session.flatLookValues || {});
     result.globalChanges = projectedChanges(session.globalChanges, session.globalPresentedKeys, result.globalFields);
@@ -707,11 +744,10 @@ function rebase(session, snapshot) {
         return session;
     const keep = function(changes, oldBaseline, baseline) {
         let kept = {};
-        // The icon size last: the saved one is kept only beside a new width
-        // or height (changedValue).
-        const keys = Object.keys(changes || {}).filter(function(key) { return key !== "iconSize"; });
-        if (hasOwn(changes, "iconSize"))
-            keys.push("iconSize");
+        // What follows others last: the saved value is kept only beside a
+        // change of those (changedValue).
+        const every = Object.keys(changes || {}), late = function(key) { return followedKeys.includes(key); };
+        const keys = every.filter(function(key) { return !late(key); }).concat(every.filter(late));
         for (const key of keys) {
             if (hasOwn(baseline, key) && !equivalent(oldBaseline[key], baseline[key]))
                 continue;

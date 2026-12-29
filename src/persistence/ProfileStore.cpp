@@ -2,6 +2,7 @@
 #include "ProfileStore.h"
 #include "ConfigurationBackup.h"
 #include "FollowedPath.h"
+#include "MovedData.h"
 #include "../model/PanelRuntimeState.h"
 #include "../model/SettingsMigration.h"
 #include "../themes/ThemePackage.h"
@@ -151,7 +152,9 @@ std::optional<ProfileDefinition> readProfile(const QString &path, QString *code)
     const auto document = QJsonDocument::fromJson(bytes, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject())
     { error(code, QStringLiteral("invalid-profile-json")); return {}; }
-    return ProfileDefinition::fromVariantMap(document.object().toVariantMap(), code);
+    QVariantMap stored = document.object().toVariantMap();
+    followMovedData(stored);
+    return ProfileDefinition::fromVariantMap(stored, code);
 }
 
 bool safeSvg(const QString &path)

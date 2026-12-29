@@ -569,6 +569,14 @@ Item {
     readonly property int oddFrame: evenFirst ? frameB : frameA
     readonly property real evenShare: evenFirst ? 1 - blend : blend
     readonly property real oddShare: 1 - evenShare
+    // How much of the body's present frame is kept under the next one: all of
+    // it on a whole panel. On a see-through one it goes as the next one comes,
+    // so that the two together let as much through as one alone, and the panel
+    // never throbs.
+    readonly property real keptShare: {
+        const seen = pictures.layer.enabled ? 1 : drawing.opacity
+        return seen < 1 ? (1 - blend) / (1 - seen * blend) : 1
+    }
 
     // How bright a group of lights is now (1 as lit).
     function lightLevel(group, time) {
@@ -685,7 +693,7 @@ Item {
                             bendRows: root.slideBendRows
                             bendDown: root.slideLine !== null && root.slideLine.down
                             frame: root.evenFrame
-                            opacity: root.evenFirst ? 1 : root.evenShare
+                            opacity: root.evenFirst ? root.keptShare : root.evenShare
                             z: root.evenFirst ? 0 : 1
                         }
                         DecorationLayer {
@@ -700,7 +708,7 @@ Item {
                             bendDown: root.slideLine !== null && root.slideLine.down
                             frame: root.oddFrame
                             visible: root.looping
-                            opacity: root.evenFirst ? root.oddShare : 1
+                            opacity: root.evenFirst ? root.oddShare : root.keptShare
                             z: root.evenFirst ? 1 : 0
                         }
                     }

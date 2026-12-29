@@ -826,7 +826,7 @@ void DecorationBaker::start()
                             // A solid's maps are never cut: no outline in its
                             // settings, so a new one starts no bake.
                             {QStringLiteral("outline"), m_relief ? QJsonValue() : jsonOf(m_outline)}};
-    // A theme's icon has the same name in the next theme.
+    // A theme's icon has the same name in the next theme, and in other colours.
     const QJsonObject choices = input.value(QLatin1String("choices")).toObject();
     const QJsonArray pieces = choices.value(hiltPiecesIn(choices)).toArray();
     const bool themed = std::any_of(pieces.begin(), pieces.end(), [](const QJsonValue &piece) {
@@ -836,12 +836,14 @@ void DecorationBaker::start()
     {
         m_followsIconTheme = true;
         connect(&ArchDock::IconThemeWatch::instance(), &ArchDock::IconThemeWatch::changed, this, &DecorationBaker::schedule);
+        connect(&ArchDock::IconThemeWatch::instance(), &ArchDock::IconThemeWatch::coloursChanged, this, &DecorationBaker::schedule);
     }
     const QString text = QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))
                          + QLatin1Char('|') + QString::number(m_scale) + QLatin1Char('|') + m_directory.toString()
                          + (m_finer ? QStringLiteral("|finer") : QString())
                          + (m_relief ? QStringLiteral("|solid|%1|%2").arg(m_underside).arg(m_triangles) : QString())
-                         + (themed ? QStringLiteral("|icons|%1").arg(ArchDock::IconThemeWatch::instance().revision())
+                         + (themed ? QStringLiteral("|icons|%1|").arg(ArchDock::IconThemeWatch::instance().revision())
+                                         + ArchDock::themeIconColours()
                                    : QString());
     // The same settings again (a panel laid out anew where it was): the
     // pictures stand.

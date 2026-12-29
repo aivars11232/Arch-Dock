@@ -476,7 +476,8 @@ QVariantMap PanelWindow::panelRendererConfiguration(const QString &panelId) cons
     // A panel given no angle of its own to be seen from is seen from its
     // look's (an imported look's, say), which the schema's default angles
     // would hide.
-    for (const QString &angle : {QStringLiteral("scene3DCameraPitch"), QStringLiteral("bakedTilt")})
+    for (const QString &angle : {QStringLiteral("scene3DCameraPitch"), QStringLiteral("scene3DCameraYaw"),
+             QStringLiteral("scene3DFieldOfView"), QStringLiteral("bakedTilt")})
         if (!record.contains(angle))
             configuration.remove(angle);
     configuration.insert(QStringLiteral("wornLook"), wornLook([&record](const QString &key) { return record.value(key); }));
@@ -1274,6 +1275,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             if (available && (key == QStringLiteral("animationTrigger") || key == QStringLiteral("animationSpeed")
                               || key == QStringLiteral("animationIntensity")))
                 inactive = candidate.motion.iconProfile == QStringLiteral("none");
+            // A whole turn stays one, however strong (MotionChannels.turnsWhole).
+            if (key == QStringLiteral("animationIntensity")
+                && QStringList{QStringLiteral("spin"), QStringLiteral("idle-rotate"), QStringLiteral("slow-y-turn")}
+                       .contains(candidate.motion.iconProfile))
+                inactive = true;
             // A spiral's icons and a star's stand where its shape puts them,
             // unless a theme's own track holds them. Only beside a hilt on a
             // star does the spacing keep them off it.
@@ -1595,9 +1601,15 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 available = theme && theme->value(QStringLiteral("valid")).toBool()
                     && !theme->value(QStringLiteral("scene3D")).toMap().isEmpty()
                     && !theme->value(QStringLiteral("scene3DResources")).toMap().isEmpty();
-                if (available && key == QStringLiteral("scene3DCameraPitch"))
+                // Seen as its look is, where the panel was given no angle of
+                // its own.
+                static const QHash<QString, std::pair<QString, double>> seenAs{
+                    {QStringLiteral("scene3DCameraPitch"), {QStringLiteral("cameraPitch"), 25.0}},
+                    {QStringLiteral("scene3DCameraYaw"), {QStringLiteral("cameraYaw"), 0.0}},
+                    {QStringLiteral("scene3DFieldOfView"), {QStringLiteral("fieldOfView"), 40.0}}};
+                if (const auto angle = seenAs.constFind(key); available && angle != seenAs.cend())
                     field.insert(QStringLiteral("defaultValue"), theme->value(QStringLiteral("scene3D"))
-                        .toMap().value(QStringLiteral("cameraPitch"), 25.0));
+                        .toMap().value(angle->first, angle->second));
                 // It leans either way, its side toward the screen's middle
                 // going into the screen above 0 and its side on the screen's
                 // edge below 0, as far as its icons still fit in the panel
@@ -3410,7 +3422,7 @@ QVariantMap PanelWindow::showStudioDraft(
             m_studioDraftHost = waiting.value_or(StudioDraftHost{
                 panelId, nativePlacementValues(draft->previousPanel), std::nullopt, std::nullopt});
             if ((!waiting || waiting->staysWhereMoved) &&
-                draft->previousPanel.host.kind == ArchDock::PanelHostKind::FreeDesktop)
+                draft->previousPanel.host.kind == ArchDock::PanelHostKind::FreeDesktop && !editedInPlasma(panelId))
             {
                 QString geometryError;
                 m_studioDraftHost.noteStanding(presetFreeHostGeometry(draft->previousPanel, &geometryError));
@@ -3485,8 +3497,15 @@ void PanelWindow::clearPanelSettingsPreview()
 
 void PanelWindow::showStudioDraftHost()
 {
-    if (m_studioDraftHostBusy || !m_studioDraft || profileBusy())
+    if (!m_studioDraft || profileBusy())
     {
+        return;
+    }
+    if (m_studioDraftHostBusy)
+    {
+        // Another panel is still being put back after its own draft: this
+        // one follows once that is done.
+        m_studioDraftHostTimer.start();
         return;
     }
     const ArchDock::PanelDefinition panel = m_studioDraft->panel;
@@ -3520,15 +3539,37 @@ void PanelWindow::showStudioDraftHost()
         const std::pair<int, int> standing = m_studioDraftHost.freePosition.value_or(
             std::pair<int, int>{stored->placement.x, stored->placement.y});
         QString error;
-        auto geometry = wanted != standing ? presetFreeHostGeometry(*stored, &error) : std::nullopt;
+        ArchDock::PanelDefinition hosted = *stored;
+        hosted.host = m_studioDraftHost.hostElsewhere.value_or(stored->host);
+        bool answered = false;
+        auto geometry = wanted != standing ? presetFreeHostGeometry(hosted, &error, &answered) : std::nullopt;
+        if (!geometry && answered && !editedInPlasma(panelId))
+        {
+            // Dragged onto another screen since, it stands on that screen's
+            // desktop, and goes back to where it was dropped there.
+            const auto found = discoverOwnedFreePanelHost(panelId, stored->host.freeOwnershipToken);
+            if (found.outcome == ArchDock::FreePanelHostDiscoveryOutcome::Unique)
+            {
+                hosted.host.freeDesktopContainmentId = found.host.desktopContainmentId;
+                hosted.host.freeDockAppletId = found.host.dockAppletId;
+                geometry = presetFreeHostGeometry(hosted, &error);
+            }
+            if (geometry && m_studioDraftHost.panelId == panelId)
+            {
+                m_studioDraftHost.followTo(hosted.host);
+            }
+        }
         if (geometry)
         {
             // Where it stood first, to go back to: the place Plasma gives
             // it, which can differ from the one saved.
-            m_studioDraftHost.noteStanding(geometry);
+            // In Plasma's edit mode, which tells another place, the saved one.
+            m_studioDraftHost.noteStanding(editedInPlasma(panelId)
+                ? QVariantMap{{QStringLiteral("x"), standing.first}, {QStringLiteral("y"), standing.second}}
+                : *geometry);
             geometry->insert(QStringLiteral("x"), wanted.first);
             geometry->insert(QStringLiteral("y"), wanted.second);
-            if (setPresetFreeHostGeometry(*stored, *geometry, &error, true) &&
+            if (setPresetFreeHostGeometry(hosted, *geometry, &error, true) &&
                 m_studioDraftHost.panelId == panelId)
             {
                 m_studioDraftHost.freePosition = wanted;
@@ -3559,6 +3600,21 @@ void PanelWindow::StudioDraftHost::noteStanding(const std::optional<QVariantMap>
     freeGeometry = noted;
 }
 
+void PanelWindow::StudioDraftHost::followTo(const ArchDock::PanelHost &host)
+{
+    if (hostElsewhere && hostElsewhere->freeDesktopContainmentId == host.freeDesktopContainmentId)
+    {
+        return;
+    }
+    hostElsewhere = host;
+    movedByHand = true;
+    if (freeGeometry)
+    {
+        freeGeometry->remove(QStringLiteral("x"));
+        freeGeometry->remove(QStringLiteral("y"));
+    }
+}
+
 std::optional<PanelWindow::StudioDraftHost> PanelWindow::takeStudioDraftRestore(const QString &panelId)
 {
     for (qsizetype index = 0; index < m_studioDraftRestores.size(); ++index)
@@ -3584,6 +3640,7 @@ void PanelWindow::restoreStudioDraftHosts()
             continue;
         }
         m_studioDraftHostBusy = true;
+        bool standsWhereMoved = host.staysWhereMoved || host.movedByHand;
         if (stored->host.kind == ArchDock::PanelHostKind::NativeEdge)
         {
             // A panel Plasma's own settings changed meanwhile is placed once
@@ -3597,11 +3654,16 @@ void PanelWindow::restoreStudioDraftHosts()
         else if (host.freeGeometry)
         {
             QString error;
-            const auto standing = presetFreeHostGeometry(*stored, &error);
+            ArchDock::PanelDefinition hosted = *stored;
+            hosted.host = host.hostElsewhere.value_or(stored->host);
+            const auto standing = presetFreeHostGeometry(hosted, &error);
             QVariantMap wanted = standing.value_or(QVariantMap{});
             wanted.insert(*host.freeGeometry);
+            // Dragged onto another screen it is not found where it was, and
+            // stays there.
+            standsWhereMoved = host.staysWhereMoved || (host.movedByHand && (!standing || host.hostElsewhere));
             if (standing && *standing != wanted &&
-                !setPresetFreeHostGeometry(*stored, wanted, &error, false,
+                !setPresetFreeHostGeometry(hosted, wanted, &error, false,
                                            ArchDock::FreePanelSize::Kept))
             {
                 qWarning() << "Could not put free panel" << host.panelId << "back after Panel Studio's draft:" << error;
@@ -3609,7 +3671,7 @@ void PanelWindow::restoreStudioDraftHosts()
         }
         m_studioDraftHostBusy = false;
         // Left where its owner moved it: that place is saved now.
-        if (host.staysWhereMoved)
+        if (standsWhereMoved)
         {
             freePanelMoved(host.panelId);
         }
@@ -3850,7 +3912,10 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
         && freeHost.freeDockAppletId >= 0 && !freeHost.freeOwnershipToken.isEmpty())
     {
         QString error;
-        const auto geometry = presetFreeHostGeometry(draft.previousPanel, &error);
+        auto geometry = presetFreeHostGeometry(draft.previousPanel, &error);
+        // Its owner may have dragged it onto another screen since.
+        if (!geometry && followDraftedFreePanel(draft))
+            geometry = presetFreeHostGeometry(draft.previousPanel, &error);
         if (!geometry)
         {
             outcome.status = ArchDock::PanelSettingsTransactionStatus::ValidationFailed;
@@ -3859,6 +3924,11 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
             return outcome.toVariantMap();
         }
         draft.previousFreeHostGeometry = *geometry;
+        if (editedInPlasma(draft.previousPanel.identity.id))
+        {
+            draft.previousFreeHostGeometry.insert(QStringLiteral("x"), draft.previousPanel.placement.x);
+            draft.previousFreeHostGeometry.insert(QStringLiteral("y"), draft.previousPanel.placement.y);
+        }
         draft.candidateFreeHostGeometry = *geometry;
         draft.candidateFreeHostGeometry.insert(QStringLiteral("x"), draft.candidatePanel.placement.x);
         draft.candidateFreeHostGeometry.insert(QStringLiteral("y"), draft.candidatePanel.placement.y);

@@ -1,6 +1,7 @@
 import QtQuick 2.15
 import QtTest 1.3
 import ArchDock.Rendering 1.0
+import "../qml/ArchDock/Rendering/ThemeStateSelection.js" as ThemeStates
 
 // Baked 2.5D renderer contract.
 //
@@ -125,6 +126,19 @@ TestCase {
         for (const key of Object.keys(additions))
             result[key] = additions[key]
         return result
+    }
+
+    // A package's folder may be named with anything a file name holds.
+    function test_assetPathsKeepTheirSpecialCharacters() {
+        const theme = { assetPaths: {
+            ring: "/home/anna/C# looks/100% ready?/ring.svg", bundled: "qrc:/ring.svg",
+            address: "file:///tmp/a%23b.svg", bare: "ring.svg" } }
+        const read = id => ThemeStates.assetUrl(theme, id)
+        compare(read("ring"), "file:///home/anna/C%23%20looks/100%25%20ready%3F/ring.svg")
+        compare(read("bundled"), "qrc:/ring.svg")
+        compare(read("address"), "file:///tmp/a%23b.svg")
+        compare(read("bare"), "")
+        compare(read("missing"), "")
     }
 
     function bakedDefinition(overrides) {

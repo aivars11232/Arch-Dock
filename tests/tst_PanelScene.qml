@@ -3,6 +3,7 @@ import QtQuick.Window
 import QtTest 1.3
 import ArchDock.Rendering 1.0
 import "../qml/ArchDock/Rendering/ContourFrames.js" as ContourFrames
+import "../qml/ArchDock/Rendering/PlatformGeometry.js" as PlatformGeometry
 
 TestCase {
     id: testCase
@@ -1591,6 +1592,38 @@ TestCase {
         verify(!free.segmentedScene)
     }
 
+    // What stands on a bar is longer than its room on the edge: the bar has the
+    // icons, and the gaps between them, drawn smaller, and is still told how long
+    // they are as set. The bar itself stays as deep.
+    function test_aFullBarsIconsAreDrawnSmaller_data() {
+        return [{ tag: "flat" }, { tag: "down a side", more: { barVertical: true, screenEdge: "right" }, own: { layout: "vertical" } },
+                { tag: "parted", cuts: true }, { tag: "a decoration", own: { panelDecoration: "oak-branch" } },
+                { tag: "a blade", own: { panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false } }]
+    }
+    function test_aFullBarsIconsAreDrawnSmaller(data) {
+        const bar = createScene(Object.assign({ panelDefinition: definition(data.own || ({})), orderedEntries: row(12), surfaceSpanBefore: 0,
+                                                surfaceSpanAfter: 300, surfaceSpanThickness: 76 }, data.more || ({})))
+        if (data.cuts) bar.barCuts = ["main~" + encodeURIComponent(String(bar.orderedEntries[5].id || bar.orderedEntries[5].appId))]
+        verify(waitForRendering(bar))
+        const sum = function(key) { return bar.barGroups.reduce(function(sum, group) { return sum + group[key] }, 0) }
+        const whole = sum("length"), size = bar.layoutGeometry.iconSize, deep = bar.barThicknessWanted
+        verify(whole > 0)
+        fuzzyCompare(sum("whole"), whole, 0.01)
+        for (const fit of [0.6, 0.25]) {
+            bar.barLengthFit = fit
+            wait(50)
+            fuzzyCompare(sum("length"), whole * fit, 1)
+            fuzzyCompare(sum("whole"), whole, 1 / fit)
+            fuzzyCompare(bar.layoutGeometry.iconSize, size * fit, 0.01)
+            for (const rect of bar.entryRects) fuzzyCompare(bar.barVertical ? rect.height : rect.width, size * fit, 0.01)
+            compare(bar.barThicknessWanted, deep)
+            compare(bar.edgeLengthShort, 0)
+        }
+        bar.barLengthFit = 1
+        wait(50)
+        fuzzyCompare(sum("length"), whole, 0.01)
+    }
+
     // A look spans a bar because the bar has a depth, not because of where the
     // scene stands in it: that follows from the icons, whose size is the look's.
     function test_aLookSpansABarByItsDepthAlone() {
@@ -2305,6 +2338,28 @@ TestCase {
         }
     }
 
+    // The icons of a free panel grow with its Layout scale, and with them what
+    // they reach past their places over a stand or in a hologram's light: the
+    // scene keeps room for all of it.
+    function test_iconsOverStandsHaveRoomAtEveryLayoutScale_data() {
+        return [
+            { tag: "hologram", look: { hologramIcons: true }, reach: "hologramLayout" },
+            { tag: "column", look: { pedestalShape: "column" }, reach: "pedestalLayout" }
+        ]
+    }
+    function test_iconsOverStandsHaveRoomAtEveryLayoutScale(data) {
+        const usual = createScene({ panelDefinition: definition(Object.assign({ edge: "free", layout: "ring", iconSize: 52 }, data.look)) })
+        verify(usual.pedestalHeadroom.top > 20)
+        for (const scale of [0.5, 1.5, 2.5]) {
+            const scene = createScene({ panelDefinition: definition(Object.assign(
+                { edge: "free", layout: "ring", iconSize: 52, layoutScale: scale }, data.look)) })
+            const needed = PlatformGeometry[data.reach](scene.settings, 52 * scale, true, "")
+            verify(scene.pedestalHeadroom.top >= needed.above, scale + ": " + scene.pedestalHeadroom.top + " for " + needed.above)
+            verify(Math.abs(scene.pedestalHeadroom.top - usual.pedestalHeadroom.top * scale) < 8,
+                   scale + ": " + scene.pedestalHeadroom.top + ", at 1 " + usual.pedestalHeadroom.top)
+        }
+    }
+
     // A row drawn smaller shows each icon where an icon of its drawn size
     // shows itself: over its stand or in its hologram's light it takes the
     // pointer no further out than it is drawn, and the scene keeps room for
@@ -2537,7 +2592,7 @@ TestCase {
         }, 4000, "the picture is drawn between the segments")
         const hologram = segmentedEdgeScene("bottom", { hologramPanel: true })
         tryVerify(function() { return hologram.visualPanel && hologram.visualPanel.parent.visible })
-        tryVerify(function() { return hologram.visualPanel.parent.layer.enabled },
+        tryVerify(function() { return findChild(hologram, "procedural-surface-layer").layer.enabled },
                   3000, "the band is drawn as a holographic panel")
     }
 
@@ -3513,7 +3568,8 @@ TestCase {
             verify(rect.x <= drawn.x && rect.x + rect.width >= drawn.x + drawn.width)
         }
         // The panel's own holder (each segment's surface has one too).
-        const holder = scene.visualPanel.parent.parent
+        let holder = scene.visualPanel
+        while (holder && holder.objectName !== "panel-glow-fade") holder = holder.parent
         verify(holder)
         compare(holder.objectName, "panel-glow-fade")
         compare(Qt.rect(holder.x, holder.y, holder.width, holder.height), rect)

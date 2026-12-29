@@ -435,6 +435,27 @@ TestCase {
         compare(item.titleLines, 2)
     }
 
+    // Letters the desktop's font lacks come from one with taller lines.
+    function test_longTitlesKeepTwoLinesInEveryScript_data() {
+        return [
+            { tag: "Latin", title: "A title that is much too long for one line of a tile and goes on over the next" },
+            { tag: "Chinese", title: "第三季度北方分公司的会计报表和附件，以及去年同一时期的比较和下一年度的计划" },
+            { tag: "Thai", title: "รายงานบัญชีไตรมาสที่สามของสาขาภาคเหนือ ฉบับที่ปรับปรุงแล้ว พร้อมเอกสารแนบทั้งหมดของปีที่แล้ว" }
+        ]
+    }
+    function test_longTitlesKeepTwoLinesInEveryScript(data) {
+        const item = popup(), window = rows()[0]
+        window.title = data.title
+        item.applicationTitle = "Kate"
+        item.pictures = true
+        item.windows = [window]
+        compare(item.titleLines, 2)
+        const title = findChild(item, "window-title-" + window.windowId)
+        verify(title !== null)
+        tryCompare(title, "text", data.title)
+        tryCompare(title, "lineCount", 2)
+    }
+
     // Opened by the pointer it is a tooltip, as Plasma's list is: the window
     // being typed in keeps the keyboard. Opened from the keyboard it takes it.
     function test_listOpenedByThePointerLeavesTheKeyboard() {
