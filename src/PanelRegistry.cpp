@@ -383,9 +383,11 @@ QString processorAssetId(const QString &value)
     for (const QChar character : value.toLower())
     {
         const ushort code = character.unicode();
-        const bool accepted = (code >= 'a' && code <= 'z') ||
-            (code >= '0' && code <= '9') || character == QLatin1Char('.') ||
-            character == QLatin1Char('_') || character == QLatin1Char('-');
+        // (It begins with a letter or a digit: a camera names its pictures
+        // "_DSC1234".)
+        const bool accepted = (code >= 'a' && code <= 'z') || (code >= '0' && code <= '9') ||
+            (!result.isEmpty() && (character == QLatin1Char('.') || character == QLatin1Char('_') ||
+                                   character == QLatin1Char('-')));
         if (accepted)
         {
             result.append(character);

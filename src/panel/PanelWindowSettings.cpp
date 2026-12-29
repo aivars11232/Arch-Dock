@@ -1784,8 +1784,10 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             inactive = !panelWearsDecoration(candidate, tier, generatedPlatform);
             break;
         case ArchDock::EditorCapability::ArtworkFit:
-            available = resolution.available &&
-                !candidate.surface.themeSource.trimmed().isEmpty();
+            // How an imported picture is fitted into the file made of it for
+            // the panel's size. No renderer draws that file: a package's
+            // pictures are drawn as the package says.
+            available = false;
             break;
         case ArchDock::EditorCapability::TileShape:
             // A package-declared silhouette follows the chosen shape.

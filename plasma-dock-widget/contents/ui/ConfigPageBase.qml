@@ -161,8 +161,10 @@ KCM.SimpleKCM {
         return mergeMaps(panelBaseline, panelChanges)
     }
 
+    // Only those changed here: Panel Studio may have changed another since
+    // this page was opened.
     function globalCandidate() {
-        return mergeMaps(globalBaseline, globalChanges)
+        return copyMap(globalChanges)
     }
 
     function callDock(member, args, resolved, rejected) {

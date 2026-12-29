@@ -362,10 +362,18 @@ function platformOff(session) {
     } else {
         // Legacy platforms have no previous snapshot. Their preserved
         // procedural appearance is the deterministic flat fallback.
-        result = stageLookValues(session, { rendererTier: "procedural2d",
-            panelThemeId: "", completeThemeId: "" });
+        result = stageLookValues(session, plainLook);
     }
     return setPanelValue(result, "previousFlatLook", {});
+}
+
+// A panel's own flat surface, no theme's.
+const plainLook = { rendererTier: "procedural2d", panelThemeId: "", completeThemeId: "" };
+
+// The panel without the decoration or theme it wears.
+function withoutLook(session) {
+    const result = stageLookValues(session, plainLook);
+    return setPanelValue(setPanelValue(result, "panelDecoration", ""), "previousFlatLook", {});
 }
 
 function stageThemeLook(session, candidate) {
@@ -451,8 +459,10 @@ function transactionPanelCandidate(session) {
     return candidate;
 }
 
+// The settings of all panels changed here. What is not among them stays as it
+// is now, not as it was when the panel was opened.
 function globalCandidate(session) {
-    return session && session.loaded ? merge(session.globalBaseline, session.globalChanges) : {};
+    return session && session.loaded ? copyMap(session.globalChanges) : {};
 }
 
 // How bright a 3D panel's lights are where nobody set them, whatever its
@@ -462,7 +472,7 @@ const panelLights = { scene3DKeyLight: 1.0, scene3DFillLight: 0.4 };
 function rendererCandidate(session) {
     if (!session || !session.loaded)
         return {};
-    const result = merge(globalCandidate(session), panelCandidate(session));
+    const result = merge(merge(session.globalBaseline, session.globalChanges), panelCandidate(session));
     result.capabilityResolution = copyValue(session.capabilityResolution);
     const renderer = result.capabilityResolution
         && typeof result.capabilityResolution.renderer === "object"

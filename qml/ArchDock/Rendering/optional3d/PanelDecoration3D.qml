@@ -189,12 +189,14 @@ Node {
 
     // ---- The lights' animation, as on a flat panel ----------------------
     readonly property var lightAnimations: DecorationScene.lightAnimations(entry)
+    // The stands' pieces of it that follow its levels now (LightFollower).
+    property int followers: 0
     // Whether they reach a light: its plasma, one on its maps, or on the
     // stands that wear a piece of it and follow its levels. With none its
     // clock rests, or the scene would be drawn again and again for nothing.
     readonly property bool lightsAnimated: ready && lightAnimations.length > 0
         && (plasmaShown || DecorationScene.lightsReached(lightAnimations, decorationBaker.layers)
-            || DecorationScene.standsLit(entry, choices, true))
+            || (followers > 0 && DecorationScene.standsLit(entry, choices, true)))
     // A blade drawn back into its hilt shows no light.
     readonly property bool playing: animated && running && lightsAnimated && (blades.length === 0 || bladesOut > 0)
     property bool holdingClock: false

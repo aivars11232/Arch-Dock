@@ -231,8 +231,9 @@ area are retained.
   platform, and **Reset material** puts the surface back.
 - **Panel decorations** remake the panel's outline. **Decoration** has the
   large list; **Flat decorations** and **Platform decorations** are ready-made
-  themes; **Decoration package > Import…** brings in one of your own. Loading
-  a platform decoration turns **Platform presentation** on and remembers the
+  themes; **Decoration package > Import…** brings in one of your own. A
+  picture chosen there becomes the panel's Imported picture. Loading a
+  platform decoration turns **Platform presentation** on and remembers the
   whole flat look.
 
 Turn **Platform presentation** off on **Panels > 3D** to get that flat look

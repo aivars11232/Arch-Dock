@@ -175,6 +175,7 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     RenderingModuleProbe.qml
     HologramClock.qml
     HologramPointer.qml
+    LightFollower.qml
     MotionClock.qml
     SteadyPhase.qml
     LayoutEngine.js
@@ -1843,6 +1844,7 @@ if(BUILD_TESTING)
     PRIVATE archdock-profile-backend archdock-updater archdock-version KF6::Notifications Qt6::Core
             Qt6::DBus
             Qt6::Gui
+            Qt6::GuiPrivate
             Qt6::Network
             Qt6::Qml
             Qt6::Quick
@@ -1975,6 +1977,7 @@ if(BUILD_TESTING)
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
       aProfilePutsItsFreePanelBackAsItStood
+      aNewFreePanelPlasmaDidNotConfirmLeavesNothing
       aFreePanelBeingRemovedIsGoneForProfiles
       aRemovalOutlivesAStopOfArchDock
       draftsLeaveAFreePanelsOwnPlace

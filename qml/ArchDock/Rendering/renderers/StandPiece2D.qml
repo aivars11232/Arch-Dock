@@ -30,6 +30,9 @@ Item {
     // has level(group)): a flat panel's PanelDecoration2D or a 3D panel's
     // PanelDecoration3D.
     property var levels: null
+    readonly property LightFollower follower: LightFollower {
+        decoration: root.entry && root.topOutline ? root.levels : null
+    }
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     // The top's outline in the shape's units, as the stand painter draws it

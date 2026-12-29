@@ -27,6 +27,7 @@ var printed = '';
 function print(text) { printed = String(text); }
 var looks = {};
 var widgets = [];
+var leaving = [];
 var nextId = 70;
 function keepOff(widget) {
     for (const other of widgets) {
@@ -80,8 +81,9 @@ function makeWidget(type, x, y, w, h) {
         keepOff(widget);
     };
     widget.reloadConfig = function() {};
-    // Plasma takes a widget away once: not again while it is going.
-    widget.remove = function() { if (!widget.going) takeAway(widget.id); };
+    // Plasma takes a widget away once, not again while it is going, and only
+    // after the script that removes it: until then the script still finds it.
+    widget.remove = function() { if (!widget.going) leaving.push(widget.id); };
     widgets.push(widget);
     keepOff(widget);
     return widget;
@@ -164,6 +166,7 @@ function standing(panelId) {
             return std::nullopt;
         }
         run(QStringLiteral("printed = ''; (function() {\n%1\n})();").arg(script));
+        run(QStringLiteral("leaving.splice(0).forEach(takeAway);"));
         return run(QStringLiteral("printed")).toString();
     }
 
@@ -198,6 +201,9 @@ function standing(panelId) {
     // until the removal can no longer be undone.
     void startRemoval(int widget) { run(QStringLiteral("find(%1).going = true;").arg(widget)); }
     void finishRemoval(int widget) { run(QStringLiteral("takeAway(%1);").arg(widget)); }
+
+    // How many widgets stand on the desktop.
+    int widgets() { return run(QStringLiteral("widgets.length")).toInt(); }
 
     // The widget that shows the panel, or -1 for none or more than one, and
     // where it stands.

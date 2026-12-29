@@ -3105,10 +3105,32 @@ private slots:
                 || !renderer->property("dragOverride").isValid()
                 || plainValue(renderer->property("dragOverride")).isNull());
 
-        // Dragging the platform's body, away from every handle
-        // and icon, turns it across and tilts it up and down.
         renderer->setProperty("gizmoMode", QStringLiteral("move"));
         QTest::qWait(150);
+
+        // An arrow is dragged from where it was pressed: with the pointer at
+        // one place the platform stands at one place, however it came there.
+        const QPoint held = screenPoint(QStringLiteral("gizmo-move-z-tip"));
+        const QPointF deeper = QPointF(held - screenPoint(QStringLiteral("mesh-gizmo")));
+        const auto depthNow = [&] {
+            return plainValue(renderer->property("dragOverride")).toMap().value("positionZ").toDouble();
+        };
+        QTest::mousePress(&window, Qt::LeftButton, {}, held);
+        QTest::mouseMove(&window, held + deeper.toPoint() / 2);
+        const double first = depthNow();
+        QTest::mouseMove(&window, held + deeper.toPoint());
+        QTest::mouseMove(&window, held + deeper.toPoint() / 2);
+        const double back = depthNow();
+        QTest::mousePress(&window, Qt::RightButton, {}, held);
+        QTest::mouseRelease(&window, Qt::RightButton, {}, held);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, held);
+        QTest::qWait(100);
+        QCOMPARE(edits.count(), 4);
+        QVERIFY2(first > 0.01 && std::abs(back - first) < 1e-6,
+                 qPrintable(QStringLiteral("%1, then %2").arg(first).arg(back)));
+
+        // Dragging the platform's body, away from every handle
+        // and icon, turns it across and tilts it up and down.
         QObject *content = renderer->findChild<QObject *>(QStringLiteral("mesh-scene-content"));
         QVERIFY(content);
         const auto bodyPoint = [&]() {
@@ -6669,6 +6691,15 @@ void RendererCapabilityTest::standsWearThePanelsDecoration()
                               QStringLiteral("castle-battlement"), 20000);
     QVERIFY(panelPiece->property("ready").toBool());
     QTRY_VERIFY(!panelPiece->property("playing").toBool());
+    // So does one lit on its stands alone while they wear another look.
+    object->setProperty("worn", QStringLiteral("grey-gold-frame"));
+    QTRY_COMPARE_WITH_TIMEOUT(panelPiece->property("madeDecoration").toString(),
+                              QStringLiteral("grey-gold-frame"), 20000);
+    QTRY_VERIFY(panelPiece->property("playing").toBool());
+    object->setProperty("standLook", QStringLiteral("metallic"));
+    QTRY_VERIFY(!panelPiece->property("playing").toBool());
+    object->setProperty("standLook", QStringLiteral("panel"));
+    QTRY_VERIFY(panelPiece->property("playing").toBool());
     // Taken off, the panelpaper moves again.
     object->setProperty("worn", QString());
     QTRY_VERIFY(!renderer->property("decorationShown").toBool());

@@ -1772,7 +1772,8 @@ Item {
         return null
     }
     function beginGizmoDrag(handle, x, y) {
-        const origin = gizmo.scenePosition
+        // (Its numbers: the position itself moves along with the handles.)
+        const origin = Qt.vector3d(gizmo.scenePosition.x, gizmo.scenePosition.y, gizmo.scenePosition.z)
         const centre = root.projectScenePoint(origin)
         const values = savedTransform()
         if (dragOverride)

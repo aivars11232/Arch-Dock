@@ -291,11 +291,41 @@ Round fourteen, corrected:
 - **An imported look with a viewing angle of its own** is seen from it on the
   desktop, as in Panel Studio (`panelRendererConfiguration`).
 - **Panel Studio** offers Magnification's size, reach and falloff only while
-  Magnification is on, and Re-render and Clear only with imported artwork.
+  Magnification is on, and Clear only with imported artwork.
 - **A right press that slides a little** opens the icon's menu instead of taking the
   icon along (`DockEntry`).
 - **The Arch Dock Control button** says "Start Arch Dock to configure it" while Arch
   Dock does not run (`ControlButton.qml`; new test `control-button-test`).
+
+Round fifteen, corrected:
+
+- **Arch Dock's bars come back with the screen** also when the program that shows
+  them started while no screen was on (`publishBarRecords`).
+- **Grey Gold Frame's and Platinum Edge's lights stand still** on a closed panel
+  without stands: they run along the stands only, yet kept the panel drawing itself
+  anew. A stand's light counts itself at the decoration it follows
+  (`LightFollower.qml`).
+- **Settings from a widget's own settings page** save only what was changed there. A
+  setting for all panels, changed elsewhere while the page was open, was set back
+  (`globalCandidate`).
+- **Decoration package > Import with a picture** makes it the panel's Imported
+  picture. It was stored, and nothing showed it. A look cut into a piece for each icon has no
+  room for one, and the notice says so (`SettingsPopup.importDecoration`).
+- **Artwork fit and Re-render** are no longer offered: neither changed anything. A
+  theme's picture is laid out by the theme itself.
+- **Panel Studio's list of presets keeps its place** when a preset is saved, renamed
+  or removed; it jumped to its top (`PresetBrowser.showItems`).
+- **The buttons for a 3D panel's side** offer only sides its Turn may take.
+- **Pictures whose names begin with "_", "." or "-"**, as cameras give them
+  (`_DSC1234.JPG`), are imported (`processorAssetId`).
+- **The notice beside a small panel** is no wider than its window.
+- **The depth arrow of a 3D panel's handles** follows the mouse evenly. It measured
+  from where the handles stood just then, so that the panel trembled
+  (`PanelScene3D.beginGizmoDrag`).
+- **A new free panel whose making Plasma did not confirm** leaves nothing behind.
+  Its widget was taken away, but the panel stayed in the list: Plasma takes a widget
+  away only after the script that removes it, where Arch Dock still found it
+  (`removeOwnedFreePanelHostByIdentity`).
 
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 

@@ -70,6 +70,7 @@
 #include <QWheelEvent>
 #include <QtMath>
 #include <QtTest>
+#include <QtGui/qpa/qwindowsysteminterface.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -427,6 +428,9 @@ public:
     // it was asked without answering.
     bool findsFreePanels = true;
     int unanswered = 0;
+    // Plasma runs the next script that holds this text, and its answer does
+    // not come through.
+    QString losesAnswerTo;
     // A second Plasma panel, number 43 with its dock 44 and the owner's mark
     // "second-panel-test", for tests of two panels on one edge
     // (holdSecondEditedPanel): the scripts that name it are answered from
@@ -633,6 +637,11 @@ public Q_SLOTS:
         {
             if (const std::optional<QString> answer = desktop->answer(script))
             {
+                if (!losesAnswerTo.isEmpty() && script.contains(losesAnswerTo))
+                {
+                    losesAnswerTo.clear();
+                    return {};
+                }
                 return *answer;
             }
         }
@@ -1287,6 +1296,7 @@ private slots:
     void aTypeChangeCutShortIsCarriedOut();
     void noCallMakesASwitchedOffPanel();
     void aProfilePutsItsFreePanelBackAsItStood();
+    void aNewFreePanelPlasmaDidNotConfirmLeavesNothing();
     void draftsLeaveAFreePanelsOwnPlace();
     void aFreePanelBeingRemovedIsGoneForProfiles();
     void aRemovalOutlivesAStopOfArchDock();
@@ -1380,6 +1390,7 @@ private slots:
     void studioMotionAndDirectionRows();
     void studioMagnificationRowsNeedMagnification();
     void studioArtworkButtonsNeedArtwork();
+    void studioImportsAPictureAsPanelpaper();
     void studioColoursThatShowOnTheLaserGate();
     void studioPagePictures();
     void settingsAudit();
@@ -9160,6 +9171,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aTypeChangeCutShortIsCarriedOut"),
         QStringLiteral("noCallMakesASwitchedOffPanel"),
         QStringLiteral("aProfilePutsItsFreePanelBackAsItStood"),
+        QStringLiteral("aNewFreePanelPlasmaDidNotConfirmLeavesNothing"),
         QStringLiteral("aFreePanelBeingRemovedIsGoneForProfiles"),
         QStringLiteral("aRemovalOutlivesAStopOfArchDock"),
         QStringLiteral("draftsLeaveAFreePanelsOwnPlace"),
@@ -9462,7 +9474,9 @@ void PanelWindowCapabilityTest::managedVersionTwoCapabilitiesDriveFallbackAndEdi
     QVERIFY(!validKeys.contains(QStringLiteral("appearance")));
     QVERIFY(!validKeys.contains(QStringLiteral("shape")));
     QVERIFY(validKeys.contains(QStringLiteral("opacity")));
-    QVERIFY(validKeys.contains(QStringLiteral("themeFit")));
+    // How an imported picture is fitted into the file made of it, which no
+    // renderer draws.
+    QVERIFY(!validKeys.contains(QStringLiteral("themeFit")));
     QVERIFY(validKeys.contains(QStringLiteral("iconShape")));
     QVERIFY(!validKeys.contains(QStringLiteral("color")));
     QVERIFY(!validKeys.contains(QStringLiteral("layoutRows")));
@@ -14666,6 +14680,22 @@ void PanelWindowCapabilityTest::theBarsStayWhileNoScreenIsOn()
     QTest::qWait(500);
     QCOMPARE(host.quits, 0);
     QVERIFY(QFileInfo::exists(loginEntry));
+
+    // Each time a screen comes back the bars' list is told again, though it is
+    // the one told before: a bar host started meanwhile had no answer.
+    QSignalSpy told(&window, &PanelWindow::barHostRecordsChanged);
+    for (int time = 1; time <= 2; ++time)
+    {
+        QWindowSystemInterface::handleScreenGeometryChange(QGuiApplication::primaryScreen(), {0, 0, 1280, 720},
+                                                           {0, 0, 1280, 720});
+        QTRY_COMPARE(told.count(), time);
+        QVERIFY(window.barHostRecordsJson().size() > 2);
+        QWindowSystemInterface::handleScreenGeometryChange(QGuiApplication::primaryScreen(), {}, {});
+        QTRY_COMPARE(window.barHostRecordsJson(), QString());
+        QTest::qWait(500);
+        QCOMPARE(told.count(), time);
+    }
+    QCOMPARE(host.quits, 0);
 }
 
 // A panel no longer than it is thick stands along the edge Plasma says; where
@@ -16794,7 +16824,81 @@ void PanelWindowCapabilityTest::studioArtworkButtonsNeedArtwork()
     const QString file = folder.filePath("panel.png");
     QVERIFY(picture.save(file));
     QVERIFY(registry->importTheme("bottom", QUrl::fromLocalFile(file)));
-    QCOMPARE(offered(), (QStringList{"import-theme", "render-theme", "clear-theme"}));
+    QCOMPARE(offered(), (QStringList{"import-theme", "clear-theme"}));
+}
+
+// Decoration package > Import takes a picture too: the panel wears it as its
+// panelpaper, the one way a panel draws a picture of the user's own, in place
+// of the decoration it wore. A package's file is imported as one, on Apply.
+void PanelWindowCapabilityTest::studioImportsAPictureAsPanelpaper()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const QString picture = QFINDTESTDATA("fixtures/pictures/red-blue.png");
+    const QString package = QFINDTESTDATA("fixtures/theme-v2/valid-procedural.json");
+    QVERIFY(!picture.isEmpty() && !package.isEmpty());
+    const auto import = [](QObject *studio, const QString &file) {
+        return QMetaObject::invokeMethod(studio, "importDecoration",
+            Q_ARG(QVariant, QUrl::fromLocalFile(file).toString()));
+    };
+    for (const QVariantMap &worn : {QVariantMap{{"appearance", "neon"}},
+                                    QVariantMap{{"panelDecoration", "castle-battlement"}},
+                                    QVariantMap{{"panelThemeId", "sci-fi-chassis-dark"}, {"rendererTier", "skinned2d"}}})
+    {
+        const QString panel = registry->addFreePanel();
+        QVariantMap values{{"layout", "horizontal"}};
+        values.insert(worn);
+        QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+                    .value("success").toBool());
+        std::unique_ptr<QObject> studio(component.createWithInitialProperties({{"selectedPanelId", panel}}));
+        QVERIFY(studio);
+        QVERIFY(import(studio.get(), package));
+        QCOMPARE(studio->property("artifactDraft").value<QJSValue>().property("action").toString(), QStringLiteral("import"));
+        QVERIFY(import(studio.get(), picture));
+        QCOMPARE(studio->property("studioError").toString(), QString{});
+        QCOMPARE(studio->property("artifactDraft").value<QJSValue>().property("action").toString(), QStringLiteral("undefined"));
+        QVERIFY(QMetaObject::invokeMethod(studio.get(), "applyChanges"));
+        QCOMPARE(studio->property("studioError").toString(), QString{});
+        const QVariantMap shown = backend.panelRendererConfiguration(panel);
+        const QByteArray what = QJsonDocument::fromVariant(worn).toJson(QJsonDocument::Compact);
+        QVERIFY2(QUrl(shown.value("panelPicture").toString()).isLocalFile(), what);
+        QVERIFY2(shown.value("appearance").toString() == QStringLiteral("picture"), what);
+        QVERIFY2(shown.value("effectiveRendererTier").toString() == QStringLiteral("procedural2d"), what);
+        QVERIFY2(shown.value("panelDecoration").toString().isEmpty(), what);
+    }
+    // An imported package gives way as well.
+    const QString packaged = registry->addFreePanel();
+    QVERIFY(backend.applyPanelSettingsTransaction(packaged, registry->panelDefinition(packaged)->settingsRevision,
+                                                  {{"layout", "ring"}}).value("success").toBool());
+    QVERIFY(registry->importTheme(packaged, QUrl::fromLocalFile(QFINDTESTDATA("fixtures/theme-v2/valid-baked25d-ring.json"))));
+    std::unique_ptr<QObject> studio(component.createWithInitialProperties({{"selectedPanelId", packaged}}));
+    QVERIFY(studio && import(studio.get(), picture) && QMetaObject::invokeMethod(studio.get(), "applyChanges"));
+    QCOMPARE(studio->property("studioError").toString(), QString{});
+    QCOMPARE(backend.panelRendererConfiguration(packaged).value("effectiveRendererTier").toString(),
+             QStringLiteral("procedural2d"));
+    QCOMPARE(backend.panelRendererConfiguration(packaged).value("appearance").toString(), QStringLiteral("picture"));
+
+    // A row drawn as separate strips has no surface to show it on: the panel
+    // stays as it is and the reason is said. So does one given no picture.
+    const QString strips = registry->addFreePanel();
+    const QVariantList segments{QVariantMap{{"id", "main"}, {"order", 0}, {"background", "solid"}, {"color", "#226688"},
+                                            {"padding", 20}, {"spacing", -1}, {"corners", "rounded"}, {"presentation", "open"}}};
+    QVERIFY(backend.applyPanelSettingsTransaction(strips, registry->panelDefinition(strips)->settingsRevision,
+                                                  {{"layout", "horizontal"}, {"segments", segments}}).value("success").toBool());
+    studio.reset(component.createWithInitialProperties({{"selectedPanelId", strips}}));
+    QVERIFY(studio && import(studio.get(), picture));
+    QVERIFY(studio->property("studioError").toString().contains(QStringLiteral("segments")));
+    QVERIFY(!studio->property("hasPendingChanges").toBool());
+    studio.reset(component.createWithInitialProperties({{"selectedPanelId", packaged}}));
+    QVERIFY(studio && import(studio.get(), QFINDTESTDATA("PanelWindowCapabilityTest.cpp")));
+    QVERIFY(!studio->property("studioError").toString().isEmpty());
+    QVERIFY(!studio->property("hasPendingChanges").toBool());
 }
 
 void PanelWindowCapabilityTest::studioMotionAndDirectionRows()
@@ -16905,6 +17009,21 @@ void PanelWindowCapabilityTest::studioMotionAndDirectionRows()
         QCOMPARE(options.value("Right").toDouble(), wrapped(up + 90));
         QCOMPARE(options.value("Down").toDouble(), wrapped(up + 180));
         QCOMPARE(options.value("Left").toDouble(), wrapped(up - 90));
+        // A theme that lets the panel turn only so far is offered the sides
+        // within that, as the angle's own box is; and no choice of one.
+        const auto within = [&studio](int from, int to) {
+            QVariant narrowed;
+            QMetaObject::invokeMethod(studio.get(), "directionRow", Q_RETURN_ARG(QVariant, narrowed),
+                Q_ARG(QVariant, (QVariantMap{{"from", from}, {"to", to}})));
+            QList<int> angles;
+            for (const QVariant &option : narrowed.toMap().value("options").toList())
+                angles.append(option.toMap().value("value").toInt());
+            std::sort(angles.begin(), angles.end());
+            return angles;
+        };
+        QCOMPARE(within(-90, 90), (QList<int>{-90, 0, 90}));
+        QCOMPARE(within(-90, 0), (QList<int>{-90, 0}));
+        QCOMPARE(within(-30, 30), QList<int>{});
         // Choosing a side stages that layout angle, held until Apply.
         const QVariant row = options.value("row");
         QVERIFY(QMetaObject::invokeMethod(studio.get(), "setFieldValue",
@@ -17579,7 +17698,7 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
     for (const Panel &shape : {Panel{720, 76, false, false, true}, Panel{300, 92, false, false, true},
                                Panel{120, 76, false, false, false}, Panel{300, 40, false, false, false},
                                Panel{60, 720, true, false, false}, Panel{60, 400, true, true, true},
-                               Panel{120, 100, false, true, true}})
+                               Panel{120, 100, false, true, true}, Panel{40, 48, true, true, true}})
     {
         const QByteArray what = QStringLiteral("%1 x %2, vertical %3, free %4").arg(shape.width).arg(shape.height)
             .arg(shape.vertical).arg(shape.free).toUtf8();
@@ -17594,6 +17713,9 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
             QVERIFY2(inside == (!text.isEmpty() && shape.saidInside), what);
             QVERIFY2(beside == (!text.isEmpty() && !shape.saidInside), what);
             QVERIFY2(!inside || shape.free || (box->height() <= shape.height && box->width() <= shape.width), what);
+            // No word of it reaches out of the dark box.
+            const auto *label = box->childItems().constFirst();
+            QVERIFY2(!inside || label->property("contentWidth").toDouble() <= label->width() + 0.5, what);
         }
     }
     // With room for all of them the refusal had another reason.
@@ -20766,6 +20888,41 @@ void PanelWindowCapabilityTest::aProfilePutsItsFreePanelBackAsItStood()
     QVERIFY(!registry->panelIds().contains(other));
     QCOMPARE(desktop.widgetOf(other), -1);
     QCOMPARE(desktop.place(panel), QRect(place, look));
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
+}
+
+// Plasma makes a new free panel's widget and its answer does not come
+// through: the widget is taken away again, and no panel stays behind that
+// nothing on the desktop shows.
+void PanelWindowCapabilityTest::aNewFreePanelPlasmaDidNotConfirmLeavesNothing()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(switchEdgePanelsOff(window, *registry));
+    const QStringList before = registry->panelIds();
+
+    bus.shell.losesAnswerTo = QStringLiteral("desktop.addWidget(");
+    const QVariantMap made = window.createFreePanel();
+    QVERIFY(!made.value(QStringLiteral("success")).toBool());
+    QVERIFY(bus.shell.losesAnswerTo.isEmpty());
+    QCOMPARE(desktop.widgets(), 0);
+    QCOMPARE(registry->panelIds(), before);
+    QCOMPARE(made.value(QStringLiteral("status")).toString(), QStringLiteral("rolled-back"));
+
+    // The next one is made as usual.
+    const QVariantMap next = window.createFreePanel();
+    QVERIFY2(next.value(QStringLiteral("success")).toBool(),
+             qPrintable(next.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(desktop.widgets(), 1);
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 

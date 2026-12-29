@@ -804,15 +804,21 @@ void PanelWindow::publishBarRecords()
     takeOutWidgetsRemovedInTrials();
     const QString records = barHostRecordsJson();
     // Bars that cannot be told now are still there: the bar host goes on, and
-    // so does Arch Dock's start at login for them.
+    // so does Arch Dock's start at login for them. A bar host that starts
+    // meanwhile gets no answer, so the next list is told whatever it is.
     if (records.isEmpty())
+    {
+        m_barRecordsJson.clear();
         return;
+    }
     m_barHost.setWanted(records != QLatin1String("[]"));
     if (records == m_barRecordsJson)
         return;
     m_barRecordsJson = records;
     m_barHost.barsChanged();
     emit barHostRecordsChanged();
+    // The windows are not told while there is no list.
+    scheduleBarWindowsUpdate();
 }
 
 bool PanelWindow::persistBarVisibility(const QString &panelId,

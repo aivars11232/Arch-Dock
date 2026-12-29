@@ -468,6 +468,9 @@ TestCase {
         compare(EditorModel.panelCandidate(edited).layout, "adaptive");
         compare(EditorModel.panelCandidate(edited).opacity, 0.55);
         compare(EditorModel.globalCandidate(edited).showTooltips, false);
+        // Only what was changed here: another window may have changed another.
+        compare(Object.keys(EditorModel.globalCandidate(edited)).length, 1);
+        compare(Object.keys(EditorModel.globalCandidate(original)).length, 0);
         compare(original.panelChanges.opacity, undefined);
     }
 

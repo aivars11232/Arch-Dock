@@ -2723,7 +2723,9 @@ PlasmoidItem {
                     readonly property bool beside: !root.freeSurface && (root.vertical || !fits)
                     visible: root.fullNotice.length > 0 && !beside
                     anchors.centerIn: parent
-                    width: Math.min(parent.width - 2 * Kirigami.Units.largeSpacing,
+                    // (On a small free panel it reaches past the icons, wide
+                    // enough for its words.)
+                    width: Math.min(Math.max(root.freeSurface ? 220 : 0, parent.width - 2 * Kirigami.Units.largeSpacing),
                                     fullNoticeText.implicitWidth + 2 * Kirigami.Units.largeSpacing)
                     height: fullNoticeText.implicitHeight + 2 * Kirigami.Units.smallSpacing
                     radius: Kirigami.Units.smallSpacing

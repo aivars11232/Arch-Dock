@@ -721,4 +721,31 @@ TestCase {
         compare(selected.signalArguments[0][0], "user-000000000001");
         compare(findChild(browser, "preset-rename-field").Accessible.name, "New preset name");
     }
+
+    // A preset renamed, removed or duplicated makes the list anew: the page
+    // stays where it was scrolled to. Another page begins at its top.
+    function test_theListKeepsItsPlace() {
+        const cards = []
+        for (let index = 0; index < 40; ++index)
+            cards.push(panelCard("p" + index, { builtIn: index < 20 }))
+        const browser = createTemporaryObject(browserComponent, testCase, { scope: "all", presets: cards })
+        verify(browser)
+        const list = browser.listView
+        tryCompare(list, "count", 40)
+        const top = function() { return list.indexAt(20, list.contentY + 20) }
+        list.positionViewAtIndex(30, ListView.Beginning)
+        wait(50)
+        compare(top(), 30)
+        const renamed = cards.slice()
+        renamed[31] = panelCard("p31", { builtIn: false, name: "Another name" })
+        browser.presets = renamed
+        compare(top(), 30, "after a rename")
+        browser.presets = renamed.filter(function(card) { return card.id !== "p30" })
+        compare(list.count, 39)
+        compare(top(), 30, "the one after it in its place")
+        browser.presets = browser.presets.slice(0, 25)
+        verify(top() > 15 && list.contentY > 0, "the end of a shorter list")
+        browser.scope = "user"
+        compare(list.contentY, list.originY, "another page")
+    }
 }

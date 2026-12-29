@@ -198,6 +198,8 @@ TestCase {
         const page = loadPage(21)
         verify(page.setValue("visible", false))
         verify(page.applyDraft())
+        // Not the Show tooltips read when the page was opened.
+        compare(Object.keys(calls[1].args[3]).length, 0)
 
         pending[1].resolved({
             success: false,

@@ -5876,7 +5876,11 @@ void PanelRegistryTest::importsPicturesWhateverTheirNames()
     PanelRegistry registry;
     for (const QString &name : {QStringLiteral("50% blue.png"), QStringLiteral("Photo 10:22.PNG"),
                                 QStringLiteral("screenshot-2026-12-28T10:22:33.png"),
-                                QStringLiteral("back\\slash.png"), QStringLiteral("plain name.png")})
+                                QStringLiteral("back\\slash.png"), QStringLiteral("plain name.png"),
+                                // As cameras name them, and one that keeps
+                                // no letter of its own.
+                                QStringLiteral("_DSC1234.PNG"), QStringLiteral("-1.png"),
+                                QStringLiteral("\u0444\u043e\u043d_1.png")})
     {
         const QString path = sourceDirectory.filePath(name);
         QVERIFY(source.save(path, "PNG"));
@@ -5886,7 +5890,7 @@ void PanelRegistryTest::importsPicturesWhateverTheirNames()
                  qPrintable(name + QStringLiteral(": ") + value("themeStatus")));
         const QString managed = QUrl(value("themeSource")).toLocalFile();
         QCOMPARE(QFileInfo(managed).fileName(),
-                 name.startsWith(QStringLiteral("plain")) ? name : QStringLiteral("surface.png"));
+                 name.contains(QRegularExpression(QStringLiteral("[%:\\\\]"))) ? QStringLiteral("surface.png") : name);
         QCOMPARE(QImage(managed).size(), QSize(80, 40));
         QTRY_COMPARE_WITH_TIMEOUT(value("themeRenderOutcome"), QStringLiteral("ready"), 10000);
     }

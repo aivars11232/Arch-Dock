@@ -4053,4 +4053,34 @@ TestCase {
                "the platform mask is not claimed")
         verify(scene.width > 0 && scene.height > 0, "the scene has a size")
     }
+
+    // A closed frame has no light of its own: its lights' clock runs only
+    // while stands wear a piece of it, on the panel or in an opened folder.
+    function test_aFramesClockRunsForItsStands() {
+        const worn = function(shape) {
+            return definition({ layout: "ring", panelDecoration: "grey-gold-frame", pedestalShape: shape })
+        }
+        const scene = createScene({ panelDefinition: worn("none") })
+        tryVerify(function() { return scene.decorationLevels && scene.decorationLevels.rendererReady }, 20000)
+        const decoration = scene.decorationLevels
+        verify(!decoration.lightsAnimated, "no stands")
+        scene.panelDefinition = worn("column")
+        tryVerify(function() { return decoration.lightsAnimated }, 5000, "its stands")
+        scene.panelDefinition = worn("none")
+        tryVerify(function() { return !decoration.lightsAnimated }, 5000, "none again")
+        const folder = createTemporaryObject(standPieceComponent, testCase, { levels: decoration, kind: "column" })
+        verify(!decoration.lightsAnimated, "an opened folder without them")
+        folder.decoration = "grey-gold-frame"
+        verify(decoration.lightsAnimated, "an opened folder's stands")
+        folder.levels = null
+        verify(!decoration.lightsAnimated)
+        folder.levels = decoration
+        verify(decoration.lightsAnimated)
+        folder.destroy()
+        tryVerify(function() { return !decoration.lightsAnimated }, 5000, "the folder closed")
+    }
+    Component {
+        id: standPieceComponent
+        StandPiece2D {}
+    }
 }

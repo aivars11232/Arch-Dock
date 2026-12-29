@@ -1620,7 +1620,7 @@ if (matches === 1) {
             String(dock.readConfig("ownerToken", "")) === %2 &&
             (bootstrap === "false" || bootstrap === "0")) {
             dock.remove();
-            outcome = desktop.widgetById(matchingAppletId) ? 0 : 1;
+            outcome = 1;
         }
     }
 }
@@ -1628,7 +1628,23 @@ print("ARCHDOCK_RESULT:" + String(outcome));
 )JS")
                                .arg(plasmaScriptStringLiteral(panelId))
                                .arg(plasmaScriptStringLiteral(ownershipToken));
-    return freePanelRemovalOutcome(evaluatePlasmaScriptResultOptional(script));
+    const ArchDock::FreePanelRemovalOutcome removalOutcome =
+        freePanelRemovalOutcome(evaluatePlasmaScriptResultOptional(script));
+    if (removalOutcome != ArchDock::FreePanelRemovalOutcome::Removed)
+    {
+        return removalOutcome;
+    }
+
+    // Plasma takes the widget away after the script has run: whether it is
+    // gone shows in a script of its own.
+    const std::optional<int> left = freePanelHostMatchCount(panelId, ownershipToken);
+    if (!left.has_value())
+    {
+        return ArchDock::FreePanelRemovalOutcome::QueryFailed;
+    }
+    return *left == 0
+        ? ArchDock::FreePanelRemovalOutcome::Removed
+        : ArchDock::FreePanelRemovalOutcome::Refused;
 }
 
 std::optional<int> PanelWindow::removeEveryOwnedFreePanelHost(

@@ -32,6 +32,9 @@ Node {
     // The panel's decoration (PanelDecoration3D), whose lights' levels the
     // stands' lights follow.
     property var panelDecoration: null
+    readonly property LightFollower follower: LightFollower {
+        decoration: root.entry ? root.panelDecoration : null
+    }
     // The way toward the key light in the scene, the camera's transform,
     // the maps' pixels per scene pixel, and how bright lights are drawn.
     property vector3d lightDirection: Qt.vector3d(0.5, 0.6, 0.6)

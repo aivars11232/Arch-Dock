@@ -499,12 +499,14 @@ Item {
     readonly property var lightAnimations: DecorationScene.lightAnimations(entry)
     readonly property bool looping: decorationBaker.frameCount > 1 && decorationBaker.frames === decorationBaker.frameCount
         && decorationBaker.loop > 0
+    // The stands' pieces of it that follow its levels now (LightFollower).
+    property int followers: 0
     // Whether they reach a light: one in its pictures, or on the stands that
     // wear a piece of it and follow its levels. With none its clock rests.
     readonly property bool lightsAnimated: rendererReady && lightAnimations.length > 0
         && (DecorationScene.lightsReached(lightAnimations, decorationBaker.buttonPictures.reduce(function(all, button) {
                 return all.concat(button.lights) }, decorationBaker.layers))
-            || DecorationScene.standsLit(entry, choices, false))
+            || (followers > 0 && DecorationScene.standsLit(entry, choices, false)))
     readonly property bool playing: animated && !reducedMotion && !sceneConcealed && visible
         && panelOpacity > 0 && motionOpacity > 0 && rendererReady && (looping || lightsAnimated)
         // A blade drawn back into its hilt shows no light.

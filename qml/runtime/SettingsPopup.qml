@@ -2211,9 +2211,11 @@ Window {
             return EditorModel.platformTier((theme.panelStyle || {}).rendererTier
                 || (theme.capabilities || {}).preferredRendererTier);
         };
-        // Whether the panel wears a picture imported for it, or a package.
-        const importedPicture = String(panelRegistry.panelValue(selectedPanelId, "themeSource") || "").length > 0;
-        const importedPackage = String(panelRegistry.panelValue(selectedPanelId, "themePackageManifest") || "").length > 0;
+        // Whether anything was imported for the panel: a package, or in
+        // earlier versions a picture.
+        const imported = ["themeSource", "themePackageManifest"].some(function(key) {
+            return String(panelRegistry.panelValue(root.selectedPanelId, key) || "").length > 0;
+        });
         return [
             {
                 kind: "themeSamples",
@@ -2241,16 +2243,9 @@ Window {
                         action: "import-theme"
                     },
                     {
-                        label: qsTr("Re-render"),
-                        icon: "view-refresh",
-                        // Only a picture is drawn anew at the panel's size.
-                        available: importedPicture,
-                        action: "render-theme"
-                    },
-                    {
                         label: qsTr("Clear"),
                         icon: "edit-clear",
-                        available: importedPicture || importedPackage,
+                        available: imported,
                         action: "clear-theme"
                     }
                 ]
@@ -2363,12 +2358,19 @@ Window {
             const angle = ((up + turn) % 360 + 540) % 360 - 180;
             return angle === -180 ? 180 : angle;
         };
-        const options = [
+        const sides = [
             {value: facing(0), label: qsTr("Up")},
             {value: facing(90), label: qsTr("Right")},
             {value: facing(180), label: qsTr("Down")},
             {value: facing(-90), label: qsTr("Left")}
         ];
+        // As far as the panel may turn, which a look can limit; one side
+        // alone is no choice.
+        const from = angleRow.from === undefined ? -180 : Number(angleRow.from);
+        const to = angleRow.to === undefined ? 180 : Number(angleRow.to);
+        const options = sides.filter(function(option) { return option.value >= from && option.value <= to; });
+        if (options.length < 2)
+            return null;
         const current = Number(panelValue("layoutAngle", 0));
         if (!options.some(function(option) { return option.value === current; }))
             options.push({value: current, label: qsTr("Custom (%1°)").arg(Math.round(current))});
@@ -2867,6 +2869,39 @@ Window {
         });
     }
 
+    // What Decoration package > Import was given. A package's file is taken in
+    // on Apply; a picture is worn at once as the panel's panelpaper, the one
+    // way a panel draws a picture of the user's own, in place of the
+    // decoration or theme it wears.
+    function importDecoration(url) {
+        if (/\.json$/i.test(String(url))) {
+            stageArtifact("import", url);
+            return;
+        }
+        artifactDraft = {};
+        const before = currentSession();
+        if (!fieldOffered("panelPicture"))
+            changeWhole(function() {
+                root.stageSession(EditorModel.withoutLook(root.currentSession()));
+                root.refreshProjection();
+            });
+        if (fieldOffered("panelPicture")) {
+            pictureRow = { key: "panelPicture" };
+            usePicture(url);
+            if (studioError.length === 0)
+                return;
+        } else {
+            studioError = qsTr("This panel is drawn in segments, each with a background of its own, so a picture would not show on it.");
+        }
+        // The look it had stays.
+        const reason = studioError;
+        changeWhole(function() {
+            root.stageSession(before);
+            root.refreshProjection();
+        });
+        studioError = reason;
+    }
+
     function stageArtifact(action, sourceUrl) {
         if (auditionBusy) {
             studioError = qsTr("Apply or cancel desktop audition before changing artwork.");
@@ -2885,8 +2920,6 @@ Window {
             return qsTr("Artwork import pending");
         if (action === "clear")
             return qsTr("Artwork removal pending");
-        if (action === "render")
-            return qsTr("Artwork re-render pending");
         return String(panelRegistry.panelValue(selectedPanelId, "themeStatus") || qsTr("Preset surface active."));
     }
 
@@ -2899,9 +2932,6 @@ Window {
         }
         if (action === "import")
             return panelRegistry.importTheme(selectedPanelId, artifactDraft.sourceUrl);
-        if (action === "render") {
-            return panelRegistry.renderTheme(selectedPanelId, Number(panelValue("width", 720)), Number(panelValue("height", 76)), Screen.devicePixelRatio, true);
-        }
         return false;
     }
 
@@ -3043,7 +3073,7 @@ Window {
                 studioError = qsTr("The panel could not accept the presentation request.");
             return;
         }
-        if (auditionBusy && ["create-free", "import-theme", "render-theme", "clear-theme"].includes(action)) {
+        if (auditionBusy && ["create-free", "import-theme", "clear-theme"].includes(action)) {
             studioError = qsTr("Apply or cancel desktop audition before changing panels or artwork.");
             return;
         }
@@ -3133,8 +3163,6 @@ Window {
         } else if (action === "import-theme") {
             themeTargetPanelId = selectedPanelId;
             themeDialog.open();
-        } else if (action === "render-theme") {
-            stageArtifact("render", "");
         } else if (action === "clear-theme") {
             stageArtifact("clear", "");
         }
@@ -4664,12 +4692,12 @@ Window {
     FileDialog {
         id: themeDialog
 
-        title: qsTr("Import decoration package or artwork")
+        title: qsTr("Import decoration package or picture")
         fileMode: FileDialog.OpenFile
-        nameFilters: [qsTr("Theme packages (archdock-theme.json *.archdock-theme.json *.json)"), qsTr("Design files (*.png *.jpg *.jpeg *.webp *.avif *.heif *.heic *.jxl *.svg *.svgz *.tif *.tiff *.pdf *.psd *.xcf *.blend)"), qsTr("All files (*)")]
+        nameFilters: [qsTr("Theme packages (archdock-theme.json *.archdock-theme.json *.json)")].concat(pictureDialog.nameFilters)
         onAccepted: {
             if (root.themeTargetPanelId === root.selectedPanelId)
-                root.stageArtifact("import", selectedFile);
+                root.importDecoration(selectedFile);
             root.themeTargetPanelId = "";
         }
         onRejected: root.themeTargetPanelId = ""

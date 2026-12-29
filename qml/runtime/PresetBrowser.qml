@@ -86,7 +86,7 @@ Item {
     signal previewRequested(string presetId)
     signal applyRequested(string presetId)
     signal auditionActionRequested(string action, string name)
-    // An artwork action of the look rows (import, re-render, clear).
+    // An artwork action of the look rows (import, clear).
     signal studioActionRequested(string action)
 
     function selectedResourceAvailable() {
@@ -313,7 +313,27 @@ Item {
             // Only the cards near the viewport exist, so a long catalog does
             // not keep one renderer scene per preset alive.
             cacheBuffer: 240
-            model: root.items
+            // A preset renamed, removed or duplicated makes the list anew,
+            // which begins it at its top: the same page goes back to where it
+            // was.
+            property string page: ""
+            function showItems() {
+                const first = indexAt(1, contentY), item = first < 0 ? null : itemAtIndex(first)
+                const into = item ? contentY - item.y : 0
+                const same = page === root.kind + "/" + root.scope
+                page = root.kind + "/" + root.scope
+                const before = contentY
+                model = root.items
+                if (!same || first < 0 || contentY === before)
+                    return
+                positionViewAtIndex(Math.min(first, count - 1), ListView.Beginning)
+                contentY = Math.max(originY, Math.min(contentY + into, originY + contentHeight - height))
+            }
+            Component.onCompleted: showItems()
+            Connections {
+                target: root
+                function onItemsChanged() { list.showItems() }
+            }
             boundsBehavior: Flickable.StopAtBounds
             Accessible.role: Accessible.List
             Accessible.name: root.title
