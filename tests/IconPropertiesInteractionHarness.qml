@@ -13,7 +13,9 @@ Window {
     property int hoveredEntry: -1
 
     width: 320
-    height: 220
+    // The menu is drawn inside this window here, and its rows are as high as
+    // the style that the process loaded first has them.
+    height: 800
     visible: true
     color: "#202833"
     title: "Arch Dock Icon Properties interaction harness"

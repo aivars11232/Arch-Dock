@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A sign in one colour, as a theme's own, for tests that run without an icon theme. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path d="M29 8h6v24h-6z" fill="#232629"/>
+  <path d="M22 16a20 20 0 1 0 20 0" stroke="#232629" stroke-width="6" fill="none"/>
+</svg>

@@ -1,5 +1,18 @@
 # Arch Dock current state
 
+## Release 0.1.1-61 — 29 December 2026
+
+Everything below marked "after 0.1.1-60" is in it. The code was read for bugs in
+twenty-five rounds before it; the last found nothing. Its tests ran on the
+owner's PC at the tagged commit (9d7a8ab) and on three slower machines that draw
+in software. All passed but two, both by the test and put right since: one drew
+an icon's menu inside a window too low for the rows of the style Panel Studio
+brings along, one looked at a button before it was drawn, with an icon that is
+not there without an icon theme. Updated from 0.1.1-60 on a private desktop and
+started twice, every panel stood where it had stood. Tag v0.1.1-61, signed with
+arch-dock-update-1, latest and immutable on GitHub; checks in the audit folder's
+`evidence/PACKAGE-61/`.
+
 ## The icons' size in their places — 2026-12-28 (after 0.1.1-60)
 
 - **"Icon size in its place"** (Icons > Appearance, `iconLogoSize`, 25–120 %) makes

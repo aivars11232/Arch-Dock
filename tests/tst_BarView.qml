@@ -798,7 +798,8 @@ TestCase {
     function test_theButtonsWindow() {
         const component = Qt.createComponent(Qt.resolvedUrl("../plasma-bar-containment/contents/ui/ButtonSettings.qml"))
         verify(component.status === Component.Ready, component.errorString())
-        const row = (key, more) => Object.assign({ token: "one", key: key, title: "Title " + key, icon: "system-shutdown", launcher: false,
+        const sign = Qt.resolvedUrl("data/sign-power.svg").toString()
+        const row = (key, more) => Object.assign({ token: "one", key: key, title: "Title " + key, icon: sign, launcher: false,
                                                    own: false, sub: false, colour: "", symbolColour: "" }, more || {})
         const rows = [row("launcher", { token: "menu", launcher: true, own: true }), row("open", { colour: "#112233" }),
                       row("lockScreen", { sub: true }), row("requestShutDown", { sub: true })]
@@ -844,6 +845,7 @@ TestCase {
         window.rows = [Object.assign({}, rows[0], { icon: Qt.resolvedUrl("data/truth-glyph-logo.svg").toString() })].concat(rows.slice(1))
         tryVerify(() => !find(line("launcher"), "symbol-colour").enabled, 10000)
         compare(find(line("launcher"), "symbol-colour").opacity, 0)
+        tryVerify(() => find(line("open"), "hilt-buttons").ready, 10000)
         verify(find(line("launcher"), "button-colour").enabled && find(line("open"), "symbol-colour").enabled)
         window.rows = rows
 
